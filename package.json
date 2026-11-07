@@ -1,0 +1,62 @@
+{
+  "name": "open-timetable",
+  "version": "1.0.0",
+  "private": false,
+  "description": "リアルタイム授業時間割配信・管理システム (Open Source Realtime Timetable System)",
+  "license": "AGPL-3.0-only",
+  "author": "sakurakun999 (https://skrk999.com)",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/sakurakun999/OpenTimetable.git"
+  },
+  "bugs": {
+    "url": "https://github.com/sakurakun999/OpenTimetable/issues"
+  },
+  "homepage": "https://github.com/sakurakun999/OpenTimetable#readme",
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "lint": "eslint .",
+    "preview": "npm run build && wrangler dev",
+    "deploy": "npm run build && wrangler deploy"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.110.1",
+    "clsx": "^2.1.1",
+    "lucide-react": "^0.468.0",
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
+    "react-router-dom": "^7.18.1",
+    "tailwind-merge": "^3.0.0",
+    "tailwindcss-animate": "^1.0.7"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^1.43.1",
+    "@eslint/js": "^9.21.0",
+    "@types/node": "^24.13.3",
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^5.2.0",
+    "autoprefixer": "^10.4.20",
+    "eslint": "^9.21.0",
+    "eslint-plugin-react-hooks": "^5.1.0",
+    "eslint-plugin-react-refresh": "^0.4.19",
+    "globals": "^15.14.0",
+    "postcss": "^8.4.49",
+    "tailwindcss": "^3.4.17",
+    "typescript": "~5.7.3",
+    "typescript-eslint": "^8.24.1",
+    "vite": "^6.4.3",
+    "vite-plugin-pwa": "^0.21.1",
+    "workbox-build": "^7.1.1",
+    "wrangler": "^4.107.1"
+  },
+  "overrides": {
+    "glob": "^13.0.6",
+    "source-map": "^0.8.0"
+  }
+}

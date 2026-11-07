@@ -1,0 +1,807 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <title>OpenTimetable Widget</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="js-widget-title" content="OpenTimetable">
+  <!-- Font: Zen Kaku Gothic New (Domain Common Cache) -->
+  <link rel="stylesheet" href="https://skrk999.com/fonts/zen-kaku-gothic-new.css">
+  
+  <style>
+    :root {
+      /* 基本ダークモード配色 */
+      --bg-color: #09090b;
+      --card-bg: #141417;
+      --card-border: #27272a;
+      --text-main: #f4f4f5;
+      --text-sub: #a1a1aa;
+      --badge-bg: #27272a;
+      --badge-text: #f4f4f5;
+      --border-color: #27272a;
+      --focus-ring: #3b82f6;
+      
+      /* WidgetWeb overlay button configurations */
+      --wweb2-overlay-btn-color: rgba(255, 255, 255, 0.0);
+      --wweb2-overlay-btn-press-color: rgba(255, 255, 255, 0.12);
+      --wweb2-overlay-btn-corner-radius: 8px;
+      --wweb2-overlay-btn-padding: 2px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: "Zen Kaku Gothic New", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-variant-numeric: tabular-nums;
+      background-color: var(--bg-color);
+      color: var(--text-main);
+      width: 100vw;
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    /* 正方形アスペクト比を維持するためのコンテナ */
+    .widget-container {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      padding: 6px 8px;
+    }
+
+    /* ヘッダー */
+    .widget-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border-color);
+      padding-bottom: 4px;
+      margin-bottom: 4px;
+      flex-shrink: 0;
+    }
+
+    .nav-btn {
+      background: none;
+      border: none;
+      cursor: pointer;
+      color: var(--text-sub);
+      font-size: 16px;
+      font-weight: bold;
+      width: 32px;
+      height: 32px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 8px;
+      touch-action: manipulation;
+      transition: background-color 0.15s ease, transform 0.1s ease, color 0.15s ease;
+    }
+
+    .nav-btn:hover {
+      color: var(--text-main);
+    }
+
+    .nav-btn:focus-visible {
+      outline: 2px solid var(--focus-ring);
+      outline-offset: 2px;
+    }
+
+    .nav-btn:active {
+      background-color: var(--wweb2-overlay-btn-press-color);
+      transform: scale(0.92);
+    }
+
+    .title-area {
+      text-align: center;
+    }
+
+    .day-title {
+      font-size: 17px;
+      font-weight: 700;
+      color: var(--text-main);
+      line-height: 1.1;
+    }
+
+    .date-sub {
+      font-size: 10px;
+      color: var(--text-sub);
+      font-weight: 500;
+    }
+
+    /* 授業リスト */
+    .lessons-list {
+      flex-grow: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-evenly;
+      gap: 3px;
+      overflow: hidden;
+    }
+
+    /* 授業アイテム：均一で端正なカード */
+    .lesson-item {
+      display: flex;
+      align-items: center;
+      padding: 4px 8px;
+      border-radius: 8px;
+      border: 1px solid var(--card-border);
+      background-color: var(--card-bg);
+      transition: all 0.2s ease;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    /* 時限バッジ */
+    .period-badge {
+      font-weight: 700;
+      background-color: var(--badge-bg);
+      color: var(--badge-text);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 6px;
+      margin-right: 8px;
+      flex-shrink: 0;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* 授業情報：左揃え＋右側に適度な余白 */
+    .lesson-info {
+      flex-grow: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      overflow: hidden;
+      min-width: 0;
+      padding-right: 12px; /* 右側に余白を作り端っこに張り付かないようにする */
+    }
+
+    .lesson-name {
+      font-weight: 700;
+      line-height: 1.15;
+      letter-spacing: -0.015em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      text-align: left; /* 左揃え */
+      color: var(--text-main);
+    }
+
+    /* ====================================================
+       動的文字サイズ調整: 時限数 (data-count) に応じた限界サイズ
+       ==================================================== */
+
+    /* 時限数 7 コマ */
+    .lessons-list[data-count="7"] .lesson-name {
+      font-size: 16px;
+    }
+    .lessons-list[data-count="7"] .period-badge {
+      width: 21px;
+      height: 21px;
+      font-size: 12px;
+      margin-right: 7px;
+    }
+    .lessons-list[data-count="7"] .lesson-item {
+      padding: 2px 6px;
+    }
+
+    /* 時限数 6 コマ */
+    .lessons-list[data-count="6"] .lesson-name {
+      font-size: 17px;
+    }
+    .lessons-list[data-count="6"] .period-badge {
+      width: 23px;
+      height: 23px;
+      font-size: 13px;
+      margin-right: 8px;
+    }
+    .lessons-list[data-count="6"] .lesson-item {
+      padding: 3px 7px;
+    }
+
+    /* 時限数 5 コマ */
+    .lessons-list[data-count="5"] .lesson-name {
+      font-size: 19px;
+    }
+    .lessons-list[data-count="5"] .period-badge {
+      width: 25px;
+      height: 25px;
+      font-size: 14px;
+      margin-right: 9px;
+    }
+    .lessons-list[data-count="5"] .lesson-item {
+      padding: 5px 8px;
+    }
+
+    /* 時限数 4 コマ */
+    .lessons-list[data-count="4"] .lesson-name {
+      font-size: 22px;
+    }
+    .lessons-list[data-count="4"] .period-badge {
+      width: 28px;
+      height: 28px;
+      font-size: 16px;
+      margin-right: 10px;
+    }
+    .lessons-list[data-count="4"] .lesson-item {
+      padding: 7px 10px;
+    }
+
+    /* 時限数 1〜3 コマ (少数の時限) */
+    .lessons-list[data-count="1"] .lesson-name,
+    .lessons-list[data-count="2"] .lesson-name,
+    .lessons-list[data-count="3"] .lesson-name {
+      font-size: 26px;
+    }
+    .lessons-list[data-count="1"] .period-badge,
+    .lessons-list[data-count="2"] .period-badge,
+    .lessons-list[data-count="3"] .period-badge {
+      width: 32px;
+      height: 32px;
+      font-size: 18px;
+      border-radius: 8px;
+      margin-right: 12px;
+    }
+    .lessons-list[data-count="1"] .lesson-item,
+    .lessons-list[data-count="2"] .lesson-item,
+    .lessons-list[data-count="3"] .lesson-item {
+      padding: 10px 12px;
+    }
+
+    /* 空状態・ローディング */
+    .status-message {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      flex-grow: 1;
+      text-align: center;
+      color: var(--text-sub);
+      font-size: 14px;
+      padding: 20px;
+      font-weight: 700;
+    }
+
+    .status-message p {
+      margin-top: 4px;
+    }
+
+    .retry-btn {
+      margin-top: 10px;
+      padding: 6px 14px;
+      background-color: var(--card-bg);
+      border: 1px solid var(--card-border);
+      color: var(--text-main);
+      font-size: 13px;
+      font-weight: 600;
+      border-radius: 6px;
+      cursor: pointer;
+      touch-action: manipulation;
+      transition: background-color 0.15s ease;
+    }
+
+    .retry-btn:hover {
+      background-color: var(--badge-bg);
+    }
+
+    .retry-btn:focus-visible {
+      outline: 2px solid var(--focus-ring);
+      outline-offset: 2px;
+    }
+
+    /* スケルトン表示 */
+    .skeleton {
+      animation: pulse 1.5s infinite ease-in-out;
+      background-color: var(--border-color);
+      height: 14px;
+      border-radius: 4px;
+    }
+
+    @keyframes pulse {
+      0% { opacity: 0.6; }
+      50% { opacity: 0.3; }
+      100% { opacity: 0.6; }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="widget-container">
+    <header class="widget-header">
+      <button type="button" id="btn-prev" class="nav-btn" aria-label="前の曜日">◀</button>
+      <div class="title-area">
+        <div id="day-title" class="day-title">読み込み中…</div>
+        <div id="date-sub" class="date-sub">時間割を取得中…</div>
+      </div>
+      <button type="button" id="btn-next" class="nav-btn" aria-label="次の曜日">▶</button>
+    </header>
+
+    <main id="main-content" class="lessons-list">
+      <!-- ローディング用のスケルトン表示 -->
+      <div class="lesson-item">
+        <div class="period-badge skeleton" style="width: 22px; height: 22px;"></div>
+        <div class="lesson-info">
+          <div class="skeleton" style="width: 70%;"></div>
+        </div>
+      </div>
+      <div class="lesson-item">
+        <div class="period-badge skeleton" style="width: 22px; height: 22px;"></div>
+        <div class="lesson-info">
+          <div class="skeleton" style="width: 85%;"></div>
+        </div>
+      </div>
+      <div class="lesson-item">
+        <div class="period-badge skeleton" style="width: 22px; height: 22px;"></div>
+        <div class="lesson-info">
+          <div class="skeleton" style="width: 60%;"></div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    // 曜日のマッピング定義
+    const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+    const DAYS_JP = {
+      'mon': '月曜日',
+      'tue': '火曜日',
+      'wed': '水曜日',
+      'thu': '木曜日',
+      'fri': '金曜日',
+      'sat': '土曜日'
+    };
+
+    let isReady = false;
+    let scheduleData = null;
+    let currentDisplayDay = '';
+
+    // WidgetWeb キャプチャ待機関数
+    function __wweb2WaitMillisecondsToWidgetIsReady(currentDelayMs) {
+      return isReady ? 0 : 100;
+    }
+
+    // 次の曜日を取得するヘルパー (mon -> tue -> wed -> thu -> fri -> sat -> mon)
+    function getNextDay(day) {
+      const idx = DAYS.indexOf(day);
+      if (idx === -1) return 'mon';
+      return DAYS[(idx + 1) % DAYS.length];
+    }
+
+    // 日本時間 (JST) の各要素を取得
+    function getJSTParts(date = new Date()) {
+      try {
+        const formatter = new Intl.DateTimeFormat('en-US', {
+          timeZone: 'Asia/Tokyo',
+          hour12: false,
+          year: 'numeric',
+          month: 'numeric',
+          day: 'numeric',
+          hour: 'numeric',
+          minute: 'numeric',
+          weekday: 'short'
+        });
+        const parts = formatter.formatToParts(date);
+        const getPart = (type) => parts.find(p => p.type === type)?.value || '';
+        const hour = parseInt(getPart('hour'), 10);
+        const minute = parseInt(getPart('minute'), 10);
+        const weekdayMap = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+        const day = weekdayMap[getPart('weekday')] ?? date.getDay();
+        return { hour, minute, day };
+      } catch (e) {
+        const utc = date.getTime() + (date.getTimezoneOffset() * 60 * 1000);
+        const jst = new Date(utc + (9 * 60 * 60 * 1000));
+        return { hour: jst.getHours(), minute: jst.getMinutes(), day: jst.getDay() };
+      }
+    }
+
+    // 時限の定義（database.ts基準）
+    function getPeriodsTimeline(duration) {
+      if (duration === 40) {
+        return [
+          { num: 1, start: '08:40', end: '09:20' },
+          { num: 2, start: '09:30', end: '10:10' },
+          { num: 3, start: '10:20', end: '11:00' },
+          { num: 4, start: '11:10', end: '11:50' },
+          { num: 5, start: '12:35', end: '13:15' },
+          { num: 6, start: '13:25', end: '14:05' },
+          { num: 7, start: '14:15', end: '14:55' }
+        ];
+      }
+      if (duration === 45) {
+        return [
+          { num: 1, start: '08:40', end: '09:25' },
+          { num: 2, start: '09:35', end: '10:20' },
+          { num: 3, start: '10:30', end: '11:15' },
+          { num: 4, start: '11:25', end: '12:10' },
+          { num: 5, start: '12:55', end: '13:40' },
+          { num: 6, start: '13:50', end: '14:35' },
+          { num: 7, start: '14:45', end: '15:30' }
+        ];
+      }
+      return [
+        { num: 1, start: '08:40', end: '09:30' },
+        { num: 2, start: '09:40', end: '10:30' },
+        { num: 3, start: '10:40', end: '11:30' },
+        { num: 4, start: '11:40', end: '12:30' },
+        { num: 5, start: '13:15', end: '14:05' },
+        { num: 6, start: '14:15', end: '15:05' },
+        { num: 7, start: '15:15', end: '16:05' }
+      ];
+    }
+
+    // 曜日に有効な授業があるかチェック
+    function hasLessons(dayName) {
+      if (!scheduleData) return false;
+      const dayData = scheduleData.find(d => d.day === dayName);
+      if (!dayData || !dayData.periods) return false;
+      return dayData.periods.some(p => p.lesson_name && p.lesson_name.trim() !== '');
+    }
+
+    // 教科カテゴリ別の文字色判定（ダーク背景で高コントラストなトーン）
+    function getWidgetLessonTextColor(lessonName) {
+      if (!lessonName) return '#f4f4f5';
+      const name = lessonName.trim();
+      if (/(現文|古文|国語|漢文)/.test(name)) return '#fb7185'; // rose-400
+      if (/(英研|英語|発信)/.test(name)) return '#818cf8'; // indigo-400
+      if (/(体育|ダンス|柔道|保健)/.test(name)) return '#e879f9'; // fuchsia-400
+      if (/(数II|数B|数学|情報)/.test(name)) return '#38bdf8'; // sky-400
+      if (/(地理|公共|日本史|世界史)/.test(name)) return '#fbbf24'; // amber-400
+      if (/(化学|物理|生物|地学|理科|物質|生命)/.test(name)) return '#34d399'; // emerald-400
+      return '#f4f4f5'; // その他は白
+    }
+
+    // 自動で次に授業がある曜日を決定する（最終授業終了時刻基準）
+    function determineInitialDay() {
+      const { hour, minute, day: currentDayOfWeek } = getJSTParts();
+      const currentMinutes = hour * 60 + minute;
+
+      // 1. 今日の最終授業が終了しているか判定
+      let isAfterLastLesson = false;
+      const todayKey = (currentDayOfWeek >= 1 && currentDayOfWeek <= 6) ? DAYS[currentDayOfWeek - 1] : null;
+
+      if (todayKey && hasLessons(todayKey)) {
+        const todayData = scheduleData.find(d => d.day === todayKey);
+        const activePeriods = todayData.periods.filter(p => p.lesson_name && p.lesson_name.trim() !== '');
+        
+        if (activePeriods.length > 0) {
+          const lastPeriodNum = Math.max(...activePeriods.map(p => p.period));
+          const lastPeriodInfo = todayData.periods.find(t => t.period === lastPeriodNum) || 
+                                 getPeriodsTimeline(todayData.duration || 50).find(t => t.num === lastPeriodNum);
+          if (lastPeriodInfo && lastPeriodInfo.end) {
+            const [endH, endM] = lastPeriodInfo.end.split(':').map(Number);
+            const lastLessonEndMinutes = endH * 60 + endM;
+            if (currentMinutes >= lastLessonEndMinutes) {
+              isAfterLastLesson = true;
+            }
+          }
+        } else {
+          isAfterLastLesson = true;
+        }
+      } else {
+        // 今日が土日または授業がない平日
+        isAfterLastLesson = true;
+      }
+
+      // 2. 基本ルールの適用により最初の候補日（candidateDay）を決定
+      let candidateDay = 'mon';
+
+      if (currentDayOfWeek >= 1 && currentDayOfWeek <= 4) {
+        // 月〜木 (1=mon, 2=tue, 3=wed, 4=thu)
+        const todayDay = DAYS[currentDayOfWeek - 1];
+        if (!isAfterLastLesson) {
+          // 最終授業終了前: 当日のものを表示
+          candidateDay = todayDay;
+        } else {
+          // 最終授業終了後: 翌日のものを表示
+          candidateDay = DAYS[currentDayOfWeek];
+        }
+      } else if (currentDayOfWeek === 5) {
+        // 金曜日 (5=fri)
+        if (!isAfterLastLesson) {
+          // 最終授業終了前: 金曜日のものを表示
+          candidateDay = 'fri';
+        } else {
+          // 最終授業終了後: 翌週の月曜日のものを表示
+          candidateDay = 'mon';
+        }
+      } else {
+        // 土日 (6=土, 0=日)
+        // 次の月曜日の予定を表示
+        candidateDay = 'mon';
+      }
+
+      // 3. 表示対象の時間割を参照したときにすべての時限に予定が入っていない場合は
+      //    休みとみなしその次の日を表示することを繰り返す。
+      let currentCheckDay = candidateDay;
+      for (let i = 0; i < DAYS.length; i++) {
+        if (hasLessons(currentCheckDay)) {
+          return currentCheckDay;
+        }
+        currentCheckDay = getNextDay(currentCheckDay);
+      }
+
+      // 4. もしすべての曜日に予定が入っていない場合は当日分として何もない状態で表示する
+      const fallbackToday = todayKey || 'mon';
+      return fallbackToday;
+    }
+
+    // HTML エスケープ関数 (XSS 対策)
+    function escapeHtml(str) {
+      if (!str) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    // 画面の更新処理
+    function renderWidget() {
+      const mainContent = document.getElementById('main-content');
+      const dayTitle = document.getElementById('day-title');
+      const dateSub = document.getElementById('date-sub');
+
+      if (!scheduleData) return;
+
+      const dayData = scheduleData.find(d => d.day === currentDisplayDay);
+      dayTitle.textContent = DAYS_JP[currentDisplayDay] || '';
+      
+      // サブタイトル（本日の日付など）
+      const { day: currentDayOfWeek } = getJSTParts();
+      const todayName = (currentDayOfWeek >= 1 && currentDayOfWeek <= 6) ? DAYS[currentDayOfWeek - 1] : 'sun';
+      
+      if (currentDisplayDay === todayName) {
+        dateSub.textContent = '本日の時間割';
+      } else {
+        dateSub.textContent = '次の登校日の時間割';
+      }
+
+      if (!dayData || !dayData.periods || dayData.periods.filter(p => p.lesson_name && p.lesson_name.trim() !== '').length === 0) {
+        mainContent.innerHTML = `
+          <div class="status-message">
+            <p>授業はありません</p>
+          </div>
+        `;
+        mainContent.removeAttribute('data-count');
+        isReady = true;
+        return;
+      }
+
+      // 授業がある時限のみをフィルタリング
+      const activePeriods = dayData.periods.filter(p => p.lesson_name && p.lesson_name.trim() !== '');
+
+      // 連続する同一授業をグループ化
+      const mergedPeriods = [];
+      let i = 0;
+      while (i < activePeriods.length) {
+        const startP = activePeriods[i];
+        let endP = startP;
+        let span = 1;
+
+        while (i + span < activePeriods.length) {
+          const nextP = activePeriods[i + span];
+          if (nextP.period === startP.period + span && nextP.lesson_name === startP.lesson_name) {
+            endP = nextP;
+            span++;
+          } else {
+            break;
+          }
+        }
+
+        mergedPeriods.push({
+          startPeriod: startP.period,
+          endPeriod: endP.period,
+          spanCount: span,
+          lesson_name: startP.lesson_name
+        });
+
+        i += span;
+      }
+
+      // コマ数属性の付与（動的文字サイズ用）
+      mainContent.setAttribute('data-count', mergedPeriods.length);
+
+      let html = '';
+      mergedPeriods.forEach(p => {
+        // 開始時限番号のみを表示
+        const badgeText = escapeHtml(String(p.startPeriod));
+        const flexStyle = p.spanCount > 1 ? `style="flex: ${p.spanCount} 1 0%; min-height: 0;"` : 'style="flex: 1 1 0%; min-height: 0;"';
+        const rawTextColor = getWidgetLessonTextColor(p.lesson_name);
+        const safeTextColor = rawTextColor.replace(/[^#a-zA-Z0-9]/g, '');
+        const safeLessonName = escapeHtml(p.lesson_name).replace(/\n/g, ' / ');
+
+        html += `
+          <div class="lesson-item" ${flexStyle}>
+            <div class="period-badge">${badgeText}</div>
+            <div class="lesson-info">
+              <div class="lesson-name" style="color: ${safeTextColor};">${safeLessonName}</div>
+            </div>
+          </div>
+        `;
+      });
+
+      mainContent.innerHTML = html;
+      isReady = true;
+    }
+
+    // 曜日切り替え（手動）
+    function handleNavigation(direction) {
+      const currentIndex = DAYS.indexOf(currentDisplayDay);
+      let nextIndex = currentIndex >= 0 ? currentIndex : 0;
+
+      // 授業がある曜日が見つかるまで巡回
+      for (let i = 1; i <= 6; i++) {
+        if (direction === 'next') {
+          nextIndex = (currentIndex + i) % 6;
+        } else {
+          nextIndex = (currentIndex - i + 6) % 6;
+        }
+        
+        const targetDay = DAYS[nextIndex];
+        if (hasLessons(targetDay)) {
+          currentDisplayDay = targetDay;
+          try {
+            history.replaceState(null, '', `#day=${currentDisplayDay}`);
+          } catch (e) {
+            window.location.hash = `day=${currentDisplayDay}`;
+          }
+          renderWidget();
+          return;
+        }
+      }
+
+      // 授業データが他にない場合でも曜日を進める
+      if (direction === 'next') {
+        currentDisplayDay = DAYS[(currentIndex + 1) % 6];
+      } else {
+        currentDisplayDay = DAYS[(currentIndex + 5) % 6];
+      }
+      try {
+        history.replaceState(null, '', `#day=${currentDisplayDay}`);
+      } catch (e) {
+        window.location.hash = `day=${currentDisplayDay}`;
+      }
+      renderWidget();
+    }
+
+    // ハッシュ変更時のハンドリング
+    function checkHash() {
+      const hash = window.location.hash;
+      if (hash.startsWith('#day=')) {
+        const day = hash.substring(5);
+        if (DAYS.includes(day)) {
+          currentDisplayDay = day;
+          renderWidget();
+          return true;
+        }
+      } else if (hash === '#action=prev') {
+        handleNavigation('prev');
+        return true;
+      } else if (hash === '#action=next') {
+        handleNavigation('next');
+        return true;
+      }
+      return false;
+    }
+
+    // ナビゲーションボタンのイベントバインド
+    document.getElementById('btn-prev').addEventListener('click', (e) => {
+      e.preventDefault();
+      handleNavigation('prev');
+    });
+
+    document.getElementById('btn-next').addEventListener('click', (e) => {
+      e.preventDefault();
+      handleNavigation('next');
+    });
+
+    window.addEventListener('hashchange', () => {
+      checkHash();
+    });
+
+    // API エンドポイントの解決（外部埋め込みやローカル実行時のフォールバック対応）
+    function getApiUrl() {
+      try {
+        if (window.location.protocol.startsWith('http') && window.location.hostname && !window.location.hostname.includes('localhost:5173')) {
+          return '/api/schedule?day=all';
+        }
+      } catch (e) {}
+      return '/api/schedule?day=all';
+    }
+
+    // 初期化とAPIデータ取得
+    async function init() {
+      const mainContent = document.getElementById('main-content');
+      const dayTitle = document.getElementById('day-title');
+      const dateSub = document.getElementById('date-sub');
+
+      dayTitle.textContent = '読み込み中…';
+      dateSub.textContent = '時間割を取得中…';
+
+      try {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 8000);
+
+        const response = await fetch(getApiUrl(), {
+          headers: { 'Accept': 'application/json' },
+          signal: controller.signal
+        });
+        clearTimeout(timeoutId);
+
+        if (!response.ok) {
+          throw new Error(`HTTP error ${response.status}`);
+        }
+
+        const json = await response.json();
+        
+        if (json.status === 'success' && json.data && json.data.schedule) {
+          scheduleData = json.data.schedule;
+          
+          // 表示する曜日の選択
+          // ハッシュ値で明示的に指定されていない限り、常に自動切り替えロジックで決定
+          if (window.location.hash.startsWith('#day=') && DAYS.includes(window.location.hash.substring(5))) {
+            currentDisplayDay = window.location.hash.substring(5);
+          } else {
+            currentDisplayDay = determineInitialDay();
+          }
+          
+          try {
+            history.replaceState(null, '', `#day=${currentDisplayDay}`);
+          } catch (e) {
+            window.location.hash = `day=${currentDisplayDay}`;
+          }
+          renderWidget();
+
+          // #action=prev または #action=next で開かれた場合は遷移を実行
+          if (window.location.hash === '#action=prev' || window.location.hash === '#action=next') {
+            checkHash();
+          }
+        } else {
+          throw new Error('Invalid response structure');
+        }
+      } catch (error) {
+        console.error('Failed to fetch schedule:', error);
+        dayTitle.textContent = '取得エラー';
+        dateSub.textContent = '接続を確認してください';
+        mainContent.removeAttribute('data-count');
+        mainContent.innerHTML = `
+          <div class="status-message">
+            <p>データの取得に失敗しました</p>
+            <button type="button" id="btn-retry" class="retry-btn">再試行</button>
+          </div>
+        `;
+        document.getElementById('btn-retry')?.addEventListener('click', () => {
+          mainContent.innerHTML = `
+            <div class="lesson-item">
+              <div class="period-badge skeleton" style="width: 22px; height: 22px;"></div>
+              <div class="lesson-info"><div class="skeleton" style="width: 70%;"></div></div>
+            </div>
+            <div class="lesson-item">
+              <div class="period-badge skeleton" style="width: 22px; height: 22px;"></div>
+              <div class="lesson-info"><div class="skeleton" style="width: 85%;"></div></div>
+            </div>
+            <div class="lesson-item">
+              <div class="period-badge skeleton" style="width: 22px; height: 22px;"></div>
+              <div class="lesson-info"><div class="skeleton" style="width: 60%;"></div></div>
+            </div>
+          `;
+          init();
+        });
+        isReady = true;
+      }
+    }
+
+    init();
+  </script>
+</body>
+</html>
+

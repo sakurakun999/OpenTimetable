@@ -1,0 +1,25 @@
+# OpenTimetable
+
+> オープンソースのリアルタイム授業時間割配信・管理システム。PWA対応、特別時程、REST API、WebMCPを完備。
+
+## Overview
+OpenTimetable delivers school and facility timetable schedules in real time. It is fully accessible to AI agents via HTTP content negotiation (Accept: text/markdown), REST API, and WebMCP (Model Context Protocol).
+
+## Documentation
+- [API Documentation](/docs): REST API and WebMCP specification
+- [Changelog](/changelog): Version history and release notes
+- [Admin Console](/admin): Administrative controls and timetable editor
+
+## Endpoints
+- [Schedule API](/api/schedule): GET timetable data in JSON or Markdown format
+- [WebMCP Server](/mcp): POST JSON-RPC 2.0 endpoint for AI agent tools
+
+## Features
+- Real-time lesson progress highlights
+- Daily and weekly timetable views
+- Flexible duration support (50m, 45m, 40m, custom)
+- Token-bucket rate limiting (12 req/min)
+- WCAG AA compliant accessible interface
+
+---
+© 2026 sakurakun999 · https://skrk999.com

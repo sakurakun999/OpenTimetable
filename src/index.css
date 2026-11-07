@@ -1,0 +1,292 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    /* Light Mode Default */
+    --background: 0 0% 100%;
+    --foreground: 240 10% 3.9%;
+
+    --card: 0 0% 98%;
+    --card-foreground: 240 10% 3.9%;
+
+    --popover: 0 0% 100%;
+    --popover-foreground: 240 10% 3.9%;
+
+    --primary: 221.2 83.2% 53.3%;
+    --primary-foreground: 210 40% 98%;
+
+    --secondary: 240 4.8% 95.9%;
+    --secondary-foreground: 240 5.9% 10%;
+
+    --muted: 240 3.8% 46.1%;
+    --muted-foreground: 240 4% 30%;
+
+    --accent: 240 4.8% 95.9%;
+    --accent-foreground: 240 5.9% 10%;
+
+    --destructive: 0 84.2% 60.2%;
+    --destructive-foreground: 210 40% 98%;
+
+    --border: 240 5.9% 88%;
+    --input: 240 5.9% 88%;
+    --ring: 221.2 83.2% 53.3%;
+
+    --radius: 0.75rem;
+  }
+
+  .dark {
+    /* Dark Mode (Visual Clarity Improved) */
+    --background: 240 10% 2.5%;
+    --foreground: 0 0% 100%;
+
+    --card: 240 10% 4.5%;
+    --card-foreground: 0 0% 100%;
+
+    --popover: 240 10% 2.5%;
+    --popover-foreground: 0 0% 100%;
+
+    --primary: 217.2 91.2% 59.8%;
+    --primary-foreground: 222.2 47.4% 11.2%;
+
+    --secondary: 240 3.7% 15.9%;
+    --secondary-foreground: 0 0% 100%;
+
+    --muted: 240 5% 64.9%;
+    --muted-foreground: 240 5% 90%;
+
+    --accent: 240 3.7% 15.9%;
+    --accent-foreground: 0 0% 100%;
+
+    --destructive: 0 62.8% 30.6%;
+    --destructive-foreground: 0 0% 100%;
+
+    --border: 240 3.7% 24%; /* Brightened border for visibility */
+    --input: 240 3.7% 24%;
+    --ring: 217.2 91.2% 59.8%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground antialiased selection:bg-zinc-800 selection:text-white transition-colors duration-200 font-sans;
+  }
+}
+
+/* Glassmorphism utility */
+.glass {
+  background: rgba(255, 255, 255, 0.7);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(0, 0, 0, 0.06);
+}
+
+.dark .glass {
+  background: rgba(15, 15, 17, 0.7);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+/* Custom Scrollbar (WebKit) */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.18);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 0, 0, 0.3);
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.15);
+}
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.25);
+}
+
+/* Custom Scrollbar (Firefox & Standard) */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0, 0, 0, 0.18) transparent;
+}
+html.dark * {
+  scrollbar-color: rgba(255, 255, 255, 0.15) transparent;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes zoomIn {
+  from { transform: scale(0.95); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+
+.animate-fade-in {
+  animation: fadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-zoom-in {
+  animation: zoomIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes slideUp {
+  from { transform: translateY(16px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+.animate-slide-up {
+  animation: slideUp 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Safe Area Utilities */
+.pt-safe {
+  padding-top: max(env(safe-area-inset-top, 0px), 0.75rem);
+}
+
+.pb-safe {
+  padding-bottom: max(env(safe-area-inset-bottom, 0px), 0.75rem);
+}
+
+.pl-safe {
+  padding-left: max(env(safe-area-inset-left, 0px), 0.75rem);
+}
+
+.pr-safe {
+  padding-right: max(env(safe-area-inset-right, 0px), 0.75rem);
+}
+
+.bottom-safe {
+  bottom: max(env(safe-area-inset-bottom, 0px), 1rem);
+}
+
+/* Mobile & Touch optimization */
+html {
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html, body {
+  -webkit-overflow-scrolling: touch;
+}
+
+/* iPad PWA 専用最適化: 時間割画面（ViewScreen）のみ1画面完全収容・バウンス防止 */
+html.ipad-pwa.timetable-screen-active,
+html.ipad-pwa:has(.ipad-pwa-container) {
+  height: 100dvh;
+  overflow: hidden;
+}
+
+html.ipad-pwa.timetable-screen-active body,
+html.ipad-pwa:has(.ipad-pwa-container) body {
+  height: 100dvh;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+/* 時間割画面以外（/admin, /docs, /changelog等）では、iPad PWAやスマホ等すべての端末で確実に縦スクロール可能 */
+html.ipad-pwa:not(.timetable-screen-active):not(:has(.ipad-pwa-container)),
+html.ipad-pwa:not(.timetable-screen-active):not(:has(.ipad-pwa-container)) body {
+  height: auto !important;
+  min-height: 100dvh !important;
+  overflow-y: auto !important;
+  overscroll-behavior: auto !important;
+}
+
+/* iPad PWA時のセーフエリア上部: ステータスバー(約24〜28px)およびiPadOS透過ブラー領域(約48〜56px)との重なり・ぼやけを完全に回避 */
+html.ipad-pwa .pt-safe {
+  padding-top: max(calc(env(safe-area-inset-top, 0px) + 36px), 58px);
+}
+
+/* iPad PWA時のセーフエリア下部: 下部の余白を上部へ配分するため最小限(4px)に引き締め */
+html.ipad-pwa .pb-safe {
+  padding-bottom: max(env(safe-area-inset-bottom, 0px), 4px);
+}
+
+/* iPad PWA時の縦画面・横画面での1画面ぴったり収容マージン微調整 */
+html.ipad-pwa .ipad-tight-gap {
+  gap: 0.5rem !important;
+}
+
+html.ipad-pwa .ipad-tight-my {
+  margin-top: 0.25rem !important;
+  margin-bottom: 0.25rem !important;
+}
+
+html.ipad-pwa .ipad-tight-mb {
+  margin-bottom: 0.25rem !important;
+}
+
+html.ipad-pwa .ipad-tight-mt {
+  margin-top: 0.25rem !important;
+  padding-top: 0.25rem !important;
+  padding-bottom: 0px !important;
+}
+
+html.ipad-pwa footer {
+  margin-top: 0.25rem !important;
+  padding-top: 0.25rem !important;
+  padding-bottom: 0.125rem !important;
+}
+
+/* iPad PWA時のデイリー時間割・進行中パネルの収容最適化 (時間表示の上下余白に適度なゆとりを付与) */
+html.ipad-pwa .daily-card-container {
+  padding: 0.625rem 0.75rem !important;
+  gap: 0.5rem !important;
+}
+
+html.ipad-pwa .daily-tab-button {
+  height: 3.25rem !important;
+}
+
+html.ipad-pwa .active-lesson-container {
+  padding: 0.875rem 1rem !important;
+}
+
+/* iPad PWA 横画面（Landscape）時の高さ収容補正 */
+@media (orientation: landscape) {
+  html.ipad-pwa .pt-safe {
+    padding-top: max(calc(env(safe-area-inset-top, 0px) + 30px), 52px);
+  }
+  html.ipad-pwa .pb-safe {
+    padding-bottom: max(env(safe-area-inset-bottom, 0px), 2px);
+  }
+  html.ipad-pwa .daily-tab-button {
+    height: 2.75rem !important;
+  }
+  html.ipad-pwa .active-lesson-container {
+    padding: 0.5rem 0.75rem !important;
+  }
+  html.ipad-pwa .ipad-tight-my {
+    margin-top: 0.125rem !important;
+    margin-bottom: 0.125rem !important;
+  }
+  html.ipad-pwa .ipad-tight-mb {
+    margin-bottom: 0.125rem !important;
+  }
+  html.ipad-pwa .ipad-tight-mt,
+  html.ipad-pwa footer {
+    margin-top: 0.125rem !important;
+    padding-top: 0.125rem !important;
+    padding-bottom: 0px !important;
+  }
+}
