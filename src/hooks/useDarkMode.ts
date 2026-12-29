@@ -1,41 +1,61 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react';
+import { safeStorageGet, safeStorageSet } from '../lib/storage';
+
+interface ThemeState {
+  isDark: boolean;
+  fromQuery: boolean;
+}
+
+function getInitialThemeState(): ThemeState {
+  const params =
+    typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+  const themeParam = params?.get('theme');
+  if (themeParam === 'light') {
+    return { isDark: false, fromQuery: true };
+  }
+  if (themeParam === 'dark') {
+    return { isDark: true, fromQuery: true };
+  }
+  const saved = safeStorageGet('theme');
+  if (saved === 'dark') return { isDark: true, fromQuery: false };
+  if (saved === 'light') return { isDark: false, fromQuery: false };
+  const prefersDark =
+    typeof window !== 'undefined'
+      ? window.matchMedia('(prefers-color-scheme: dark)').matches
+      : false;
+  return { isDark: prefersDark, fromQuery: false };
+}
 
 export function useDarkMode() {
-  const [isDark, setIsDark] = useState(() => {
-    const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
-    const themeParam = params?.get('theme');
-    if (themeParam === 'light') return false;
-    if (themeParam === 'dark') return true;
-    const saved = localStorage.getItem('theme')
-    if (saved) return saved === 'dark'
-    return window.matchMedia('(prefers-color-scheme: dark)').matches
-  })
+  const [themeState, setThemeState] = useState<ThemeState>(getInitialThemeState);
+  const { isDark, fromQuery } = themeState;
 
   useEffect(() => {
-    const root = window.document.documentElement
-    const themeColor = isDark ? '#09090b' : '#ffffff'
-    
+    const root = window.document.documentElement;
+    const themeColor = isDark ? '#09090b' : '#ffffff';
+
     if (isDark) {
-      root.classList.add('dark')
-      root.style.colorScheme = 'dark'
-      localStorage.setItem('theme', 'dark')
+      root.classList.add('dark');
+      root.style.colorScheme = 'dark';
     } else {
-      root.classList.remove('dark')
-      root.style.colorScheme = 'light'
-      localStorage.setItem('theme', 'light')
+      root.classList.remove('dark');
+      root.style.colorScheme = 'light';
     }
 
-    // <meta name="theme-color"> の動的更新（モバイルブラウザのUIと完全同期）
-    let metaThemeColor = document.querySelector('meta[name="theme-color"]:not([media])') as HTMLMetaElement | null
-    if (!metaThemeColor) {
-      metaThemeColor = document.querySelector('meta[name="theme-color"]') as HTMLMetaElement | null
+    if (!fromQuery) {
+      safeStorageSet('theme', isDark ? 'dark' : 'light');
     }
-    if (metaThemeColor) {
-      metaThemeColor.setAttribute('content', themeColor)
-    }
-  }, [isDark])
 
-  const toggleDarkMode = () => setIsDark(!isDark)
+    const metaThemeColors = document.querySelectorAll('meta[name="theme-color"]');
+    metaThemeColors.forEach((meta) => {
+      meta.removeAttribute('media');
+      meta.setAttribute('content', themeColor);
+    });
+  }, [isDark, fromQuery]);
 
-  return { isDark, toggleDarkMode }
+  const toggleDarkMode = useCallback(() => {
+    setThemeState((prev) => ({ isDark: !prev.isDark, fromQuery: false }));
+  }, []);
+
+  return { isDark, toggleDarkMode };
 }

@@ -1,32 +1,37 @@
-import { useEffect, useState } from 'react'
-import { supabase } from '../lib/supabase'
-import { User } from '@supabase/supabase-js'
+import { useEffect, useState } from 'react';
+import type { User } from '@supabase/supabase-js';
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
 
 export function useAuth() {
-  const [user, setUser] = useState<User | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [user, setUser] = useState<User | null>(null);
+  const [loading, setLoading] = useState(() => isSupabaseConfigured);
 
   useEffect(() => {
-    // 現在のセッションを取得
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setUser(session?.user ?? null)
-      setLoading(false)
-    })
+    if (!isSupabaseConfigured) {
+      return;
+    }
 
-    // 認証状態の変化を監視
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUser(session?.user ?? null)
-      setLoading(false)
-    })
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      setUser(session?.user ?? null);
+      setLoading(false);
+    });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUser(session?.user ?? null);
+      setLoading(false);
+    });
 
     return () => {
-      subscription.unsubscribe()
-    }
-  }, [])
+      subscription.unsubscribe();
+    };
+  }, []);
 
   const logout = async () => {
-    await supabase.auth.signOut()
-  }
+    if (!isSupabaseConfigured) return;
+    await supabase.auth.signOut();
+  };
 
-  return { user, loading, logout }
+  return { user, loading, logout, isConfigured: isSupabaseConfigured };
 }

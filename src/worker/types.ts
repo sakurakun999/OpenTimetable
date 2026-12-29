@@ -1,7 +1,6 @@
 export interface Env {
-  SUPABASE_URL: string;
-  SUPABASE_ANON_KEY: string;
-  ADMIN_API_KEY?: string;
+  SUPABASE_URL?: string;
+  SUPABASE_ANON_KEY?: string;
   ASSETS: {
     fetch: (request: Request) => Promise<Response>;
   };

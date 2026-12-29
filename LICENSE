@@ -631,7 +631,7 @@ state the exclusion of warranty; and each file should have at least
 the "copyright" line and a pointer to where the full notice is found.
 
     <one line to give the program's name and a brief idea of what it does.>
-    Copyright (C) 2026 sakurakun999 (skrk999.com)
+    Copyright (C) 2026 sakurakun999
 
     This program is free software: you can redistribute it and/or modify
     it under the terms of the GNU Affero General Public License as published by
@@ -650,9 +650,8 @@ the "copyright" line and a pointer to where the full notice is found.
              TRADEMARK AND BRAND ASSETS EXCEPTION / NOTICE
 ==============================================================================
 
-  1. The names "OpenTimetable", "sakurakun999", and "skrk999.com" are trade
-     names and trademarks of sakurakun999. This License does NOT grant
-     any permission or license to use these trademarks, service marks,
-     or trade names for endorsement, advertising, commercial promotion,
-     or to misrepresent the origin of modified software, in accordance
-     with Section 7(e) of the GNU Affero General Public License.
+  1. The name "OpenTimetable" is a trade name of the project maintainers.
+     This License does NOT grant permission to use this name for endorsement,
+     advertising, commercial promotion, or to misrepresent the origin of
+     modified software, in accordance with Section 7(e) of the GNU Affero
+     General Public License.

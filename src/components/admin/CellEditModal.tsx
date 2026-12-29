@@ -1,74 +1,21 @@
-import React from 'react'
-import { Dialog } from '../ui/Dialog'
-import { Trash2, Loader2, Save } from 'lucide-react'
-import { DayOfWeek, Lesson, DAYS_OF_WEEK_JP } from '../../types/database'
-interface SubjectCategory {
-  category: string
-  options: string[]
-}
-
-const SUBJECT_CATEGORIES: SubjectCategory[] = [
-  {
-    category: '国語',
-    options: ['現代国語', '言語文化', '論理国語', '古典探究']
-  },
-  {
-    category: '数学',
-    options: ['数学I', '数学A', '数学II', '数学B', '数学III']
-  },
-  {
-    category: '英語',
-    options: ['コミュニケーション英語', '英語表現', '論理・表現']
-  },
-  {
-    category: '理科',
-    options: [
-      '物理基礎',
-      '化学基礎',
-      '生物基礎',
-      '化学基礎\n生物基礎'
-    ]
-  },
-  {
-    category: '社会',
-    options: [
-      '地理総合',
-      '歴史総合',
-      '公共',
-      '日本史\n世界史'
-    ]
-  },
-  {
-    category: 'その他',
-    options: [
-      '情報I',
-      '保健体育',
-      '美術I',
-      '音楽I',
-      '総合的な探究',
-      'LHR',
-      '自習・補習'
-    ]
-  }
-]
-
-export const ALL_SUBJECT_OPTIONS = Array.from(
-  new Set(SUBJECT_CATEGORIES.flatMap(c => c.options))
-)
+import React, { useMemo } from 'react';
+import { Dialog } from '../ui/Dialog';
+import { Trash2, Loader2, Save } from 'lucide-react';
+import { DayOfWeek, Lesson, DAYS_OF_WEEK_JP, DEFAULT_LESSONS } from '../../types/database';
 
 interface CellEditModalProps {
-  isOpen: boolean
-  onClose: () => void
-  bulkEditMode: boolean
-  selectedCell: { day: DayOfWeek; period: number } | null
-  selectedCellKeys: string[]
-  lessonNameInput: string
-  setLessonNameInput: (val: string) => void
-  saveSubmitting: boolean
-  handleSave: (e: React.FormEvent) => void
-  handleDelete: () => void
-  inputRef: React.RefObject<HTMLInputElement | null>
-  lessons: Lesson[]
+  isOpen: boolean;
+  onClose: () => void;
+  bulkEditMode: boolean;
+  selectedCell: { day: DayOfWeek; period: number } | null;
+  selectedCellKeys: string[];
+  lessonNameInput: string;
+  setLessonNameInput: (val: string) => void;
+  saveSubmitting: boolean;
+  handleSave: (e: React.FormEvent) => void;
+  handleDelete: () => void;
+  inputRef: React.RefObject<HTMLTextAreaElement | null>;
+  lessons: Lesson[];
 }
 
 export function CellEditModal({
@@ -83,34 +30,42 @@ export function CellEditModal({
   handleSave,
   handleDelete,
   inputRef,
-  lessons
+  lessons,
 }: CellEditModalProps) {
-  const [isConfirmingDelete, setIsConfirmingDelete] = React.useState(false)
+  const [confirmingKey, setConfirmingKey] = React.useState<string | null>(null);
+  const isKeyboardNavRef = React.useRef(false);
 
-  React.useEffect(() => {
-    setIsConfirmingDelete(false)
-  }, [isOpen])
+  const currentCellKey = selectedCell ? `${selectedCell.day}-${selectedCell.period}` : null;
+  const isConfirmingDelete = isOpen && currentCellKey !== null && confirmingKey === currentCellKey;
+
+  // 現在登録済みの科目と標準サンプル科目から自動で候補リストを構築（学校固有リストのハードコード廃止）
+  const subjectOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const l of lessons) {
+      if (l.period >= 1 && l.lesson_name.trim()) {
+        set.add(l.lesson_name.trim());
+      }
+    }
+    for (const d of DEFAULT_LESSONS) {
+      if (d.lesson_name.trim()) {
+        set.add(d.lesson_name.trim());
+      }
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'ja'));
+  }, [lessons]);
 
   const findLesson = (day: DayOfWeek, period: number): Lesson | undefined => {
-    return lessons.find(l => l.day_of_week === day && l.period === period)
-  }
+    return lessons.find((l) => l.day_of_week === day && l.period === period);
+  };
 
   const modalTitle = bulkEditMode
     ? `選択した ${selectedCellKeys.length} 個のコマの一括授業設定`
     : selectedCell
-    ? `${DAYS_OF_WEEK_JP[selectedCell.day]} ${selectedCell.period}限 の授業設定`
-    : '授業設定'
+      ? `${DAYS_OF_WEEK_JP[selectedCell.day]} ${selectedCell.period}限 の授業設定`
+      : '授業設定';
 
-  const showDeleteBtn = !bulkEditMode && selectedCell && findLesson(selectedCell.day, selectedCell.period)
-
-  // モーダル表示時にデフォルト教科からランダムに1件選出してプレースホルダーに設定
-  const randomPlaceholder = React.useMemo(() => {
-    if (!isOpen || ALL_SUBJECT_OPTIONS.length === 0) return '情報システム論'
-    const randomIndex = Math.floor(Math.random() * ALL_SUBJECT_OPTIONS.length)
-    return ALL_SUBJECT_OPTIONS[randomIndex].replace('\n', ' / ')
-  }, [isOpen])
-
-  const isKeyboardNavRef = React.useRef(false)
+  const showDeleteBtn =
+    !bulkEditMode && selectedCell && findLesson(selectedCell.day, selectedCell.period);
 
   return (
     <Dialog
@@ -119,58 +74,57 @@ export function CellEditModal({
       title={modalTitle}
       initialFocusRef={inputRef}
       maxWidth="lg"
+      closable={!saveSubmitting}
     >
       <form onSubmit={handleSave} className="space-y-4">
         <div className="space-y-4">
-          <div>
-            <label className="block text-sm font-bold text-foreground mb-1.5">
-              デフォルト教科から選択
-            </label>
-            <select
-              onKeyDown={(e) => {
-                if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-                  isKeyboardNavRef.current = true
-                }
-              }}
-              onKeyUp={() => {
-                setTimeout(() => {
-                  isKeyboardNavRef.current = false
-                }, 150)
-              }}
-              onWheel={(e) => {
-                // セレクトボックスにフォーカスがある状態での誤ホイール回転による値変更を防止
-                (e.target as HTMLElement).blur()
-              }}
-              onChange={(e) => {
-                const val = e.target.value
-                if (val) {
-                  setLessonNameInput(val)
-                  // キーボード矢印キーでの探索中以外（マウスクリック選択等）の場合のみ入力欄へフォーカス移動
-                  if (!isKeyboardNavRef.current) {
-                    setTimeout(() => {
-                      if (inputRef.current) {
-                        inputRef.current.focus()
-                      }
-                    }, 50)
+          {subjectOptions.length > 0 && (
+            <div>
+              <label
+                htmlFor="default-subject-select"
+                className="block text-sm font-bold text-foreground mb-1.5"
+              >
+                登録済み・標準科目から選択
+              </label>
+              <select
+                id="default-subject-select"
+                onKeyDown={(e) => {
+                  if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+                    isKeyboardNavRef.current = true;
                   }
-                }
-              }}
-              value={ALL_SUBJECT_OPTIONS.includes(lessonNameInput) ? lessonNameInput : ''}
-              className="w-full px-4 py-2.5 rounded-xl bg-secondary/60 border border-border text-foreground text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 transition-all cursor-pointer"
-              disabled={saveSubmitting}
-            >
-              <option value="">-- 教科を選択 (または直接入力) --</option>
-              {SUBJECT_CATEGORIES.map((cat) => (
-                <optgroup key={cat.category} label={cat.category} className="font-semibold text-foreground bg-background">
-                  {cat.options.map((opt) => (
-                    <option key={opt} value={opt} className="font-normal">
-                      {opt.replace('\n', ' / ')}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
-          </div>
+                }}
+                onKeyUp={() => {
+                  setTimeout(() => {
+                    isKeyboardNavRef.current = false;
+                  }, 150);
+                }}
+                onWheel={(e) => {
+                  (e.target as HTMLElement).blur();
+                }}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val) {
+                    setLessonNameInput(val);
+                    if (!isKeyboardNavRef.current) {
+                      setTimeout(() => {
+                        inputRef.current?.focus();
+                      }, 50);
+                    }
+                  }
+                }}
+                value={subjectOptions.includes(lessonNameInput) ? lessonNameInput : ''}
+                className="w-full px-4 py-2.5 rounded-xl bg-secondary/60 border border-border text-foreground text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 transition-all cursor-pointer"
+                disabled={saveSubmitting}
+              >
+                <option value="">-- 科目を選択 (または下で自由入力) --</option>
+                {subjectOptions.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt.replace('\n', ' / ')}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <div>
             <div className="flex items-center justify-between mb-1.5">
@@ -181,42 +135,57 @@ export function CellEditModal({
                 {lessonNameInput.length}/60
               </span>
             </div>
-            <input
+            <textarea
               id="lesson-input-field"
               ref={inputRef}
-              type="text"
+              rows={2}
               value={lessonNameInput}
               maxLength={60}
-              onChange={(e) => setLessonNameInput(e.target.value)}
-              placeholder={`例: ${randomPlaceholder}…`}
+              onChange={(e) => {
+                setLessonNameInput(e.target.value);
+                if (isConfirmingDelete) setConfirmingKey(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  if (lessonNameInput.trim() && !saveSubmitting) {
+                    e.currentTarget.form?.requestSubmit();
+                  }
+                }
+              }}
+              placeholder="例: 数学I"
               autoComplete="off"
               spellCheck={false}
-              className="w-full px-4 py-2.5 rounded-xl bg-secondary/60 border border-border text-foreground placeholder-muted-foreground/60 text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 transition-all"
+              className="w-full px-4 py-2.5 rounded-xl bg-secondary/60 border border-border text-foreground placeholder-muted-foreground/60 text-base leading-snug focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 transition-all resize-none"
               required
               disabled={saveSubmitting}
             />
+            <p className="text-xs text-muted-foreground mt-1">
+              Enter で保存、Shift + Enter で複数行（選択科目の併記など）を入力できます。
+            </p>
           </div>
         </div>
 
-        <div className="flex gap-2.5 mt-6">
+        <div className="flex gap-2 sm:gap-2.5 mt-6">
           {showDeleteBtn && (
             <button
               type="button"
               onClick={() => {
                 if (isConfirmingDelete) {
-                  handleDelete()
+                  setConfirmingKey(null);
+                  handleDelete();
                 } else {
-                  setIsConfirmingDelete(true)
+                  setConfirmingKey(currentCellKey);
                 }
               }}
               disabled={saveSubmitting}
-              className={`flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-sm font-bold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 cursor-pointer ${
+              className={`flex items-center justify-center gap-1.5 px-3 sm:px-4 min-h-[42px] py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 cursor-pointer ${
                 isConfirmingDelete
-                  ? 'bg-rose-600 text-white shadow-xs animate-zoom-in'
+                  ? 'bg-rose-600 text-white shadow-sm animate-zoom-in'
                   : 'bg-rose-600/10 border border-rose-500/20 text-rose-700 dark:text-rose-300 hover:bg-rose-600/20'
               }`}
             >
-              <Trash2 className="size-4" />
+              <Trash2 className="size-4 shrink-0" />
               <span>{isConfirmingDelete ? '本当に削除？' : '削除'}</span>
             </button>
           )}
@@ -225,7 +194,7 @@ export function CellEditModal({
             type="button"
             onClick={onClose}
             disabled={saveSubmitting}
-            className="flex-1 py-2.5 rounded-xl bg-secondary hover:bg-secondary/80 text-muted-foreground text-sm font-bold transition-colors border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer"
+            className="flex-1 min-h-[42px] py-2 px-3 rounded-xl bg-secondary hover:bg-secondary/80 text-muted-foreground hover:text-foreground text-xs sm:text-sm font-bold whitespace-nowrap transition-colors border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer"
           >
             キャンセル
           </button>
@@ -233,17 +202,17 @@ export function CellEditModal({
           <button
             type="submit"
             disabled={saveSubmitting}
-            className="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-bold transition-colors flex items-center justify-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 cursor-pointer"
+            className="flex-1 min-h-[42px] py-2 px-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs sm:text-sm font-bold whitespace-nowrap transition-colors flex items-center justify-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 cursor-pointer"
           >
             {saveSubmitting ? (
-              <Loader2 className="size-4 animate-spin" />
+              <Loader2 className="size-4 animate-spin shrink-0" />
             ) : (
-              <Save className="size-4" />
+              <Save className="size-4 shrink-0" />
             )}
             <span>保存</span>
           </button>
         </div>
       </form>
     </Dialog>
-  )
+  );
 }

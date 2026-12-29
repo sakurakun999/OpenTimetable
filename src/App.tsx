@@ -1,48 +1,47 @@
-import { lazy, Suspense } from 'react'
-import { BrowserRouter, Routes, Route } from 'react-router-dom'
-import { ToastProvider } from './components/ui/Toast'
-import { ErrorBoundary } from './components/ui/ErrorBoundary'
+import { Suspense, lazy } from 'react';
+import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { ViewScreen } from './components/ViewScreen';
+import { ToastProvider } from './components/ui/Toast';
+import { ErrorBoundary } from './components/ui/ErrorBoundary';
 
-// 画面コンポーネントを動的にロード
-const ViewScreen = lazy(() => import('./components/ViewScreen').then(m => ({ default: m.ViewScreen })))
-const AdminScreen = lazy(() => import('./components/AdminScreen').then(m => ({ default: m.AdminScreen })))
-const ApiDocsScreen = lazy(() => import('./components/ApiDocsScreen').then(m => ({ default: m.ApiDocsScreen })))
-const ChangelogScreen = lazy(() => import('./components/ChangelogScreen').then(m => ({ default: m.ChangelogScreen })))
-const NotFoundScreen = lazy(() => import('./components/NotFoundScreen').then(m => ({ default: m.NotFoundScreen })))
+const AdminScreen = lazy(() =>
+  import('./components/AdminScreen').then((m) => ({ default: m.AdminScreen })),
+);
+const NotFoundScreen = lazy(() =>
+  import('./components/NotFoundScreen').then((m) => ({ default: m.NotFoundScreen })),
+);
 
-// 極限までシンプルなローディング表示
-function LoadingScreen() {
+function RouteLoadingFallback() {
   return (
-    <div 
-      className="flex min-h-dvh w-full items-center justify-center bg-background text-muted-foreground select-none" 
-      role="status" 
+    <div
+      className="min-h-[100dvh] bg-background text-foreground flex items-center justify-center p-6"
+      role="status"
       aria-live="polite"
     >
-      <span className="text-sm font-medium tracking-wider text-muted-foreground/80 animate-pulse">
-        読み込み中…
-      </span>
+      <div className="flex flex-col items-center gap-3">
+        <div className="size-8 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
+        <p className="text-sm font-medium text-muted-foreground">読み込み中...</p>
+      </div>
     </div>
-  )
+  );
 }
 
-function App() {
+export function App() {
   return (
     <ErrorBoundary>
       <ToastProvider>
         <BrowserRouter>
-          <Suspense fallback={<LoadingScreen />}>
+          <Suspense fallback={<RouteLoadingFallback />}>
             <Routes>
               <Route path="/" element={<ViewScreen />} />
               <Route path="/admin" element={<AdminScreen />} />
-              <Route path="/docs" element={<ApiDocsScreen />} />
-              <Route path="/changelog" element={<ChangelogScreen />} />
               <Route path="*" element={<NotFoundScreen />} />
             </Routes>
           </Suspense>
         </BrowserRouter>
       </ToastProvider>
     </ErrorBoundary>
-  )
+  );
 }
 
-export default App
+export default App;

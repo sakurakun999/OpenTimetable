@@ -1,150 +1,171 @@
-import { useState, useEffect } from 'react'
-import { DayOfWeek, Lesson, getPeriodsForDay, isAllLessonsFinished } from '../types/database'
-import { getJSTParts, getJSTDateString, timeToMinutes } from '../lib/dateUtils'
+import { useState, useEffect, useMemo } from 'react';
+import { DayOfWeek, Lesson, getPeriodsForDay, isAllLessonsFinished } from '../types/database';
+import { getActiveLessonRange, getNextLessonInfo } from '../lib/scheduleEngine';
+import { getJSTParts, getJSTDateString, timeToMinutes, hasSaturdayLessons } from '../lib/dateUtils';
 
-export function useTimetableTime(lessons: Lesson[], customTodayKey?: DayOfWeek) {
-  const [currentTime, setCurrentTime] = useState(new Date())
+const jstDateDisplayFormatter = new Intl.DateTimeFormat('ja-JP', {
+  month: 'long',
+  day: 'numeric',
+  weekday: 'short',
+  timeZone: 'Asia/Tokyo',
+});
+
+export function useCurrentMinute(enabled: boolean = true): Date {
+  const [currentTime, setCurrentTime] = useState(() => new Date());
 
   useEffect(() => {
-    let timerId: ReturnType<typeof setTimeout> | null = null
-    let intervalId: ReturnType<typeof setInterval> | null = null
-    let isCleanedUp = false
+    if (!enabled) return;
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+    let isCleanedUp = false;
 
-    const updateTimeToNow = () => {
-      setCurrentTime(new Date())
-    }
+    const clearTimer = () => {
+      if (timerId !== null) {
+        clearTimeout(timerId);
+        timerId = null;
+      }
+    };
 
-    const scheduleTimer = () => {
-      if (timerId) clearTimeout(timerId)
-      if (intervalId) clearInterval(intervalId)
+    const scheduleNextTick = () => {
+      clearTimer();
+      if (isCleanedUp || document.visibilityState === 'hidden') return;
 
-      const now = new Date()
-      const seconds = now.getSeconds()
-      const milliseconds = now.getMilliseconds()
-      // 次の00秒（分頭）までのミリ秒数を計算（確実に次の00秒を跨ぐよう微小オフセット+50ms）
-      const msUntilNextMinute = (60 - seconds) * 1000 - milliseconds + 50
-      const delay = Math.max(100, Math.min(60050, msUntilNextMinute))
+      const now = new Date();
+      const msUntilNextMinute = (60 - now.getSeconds()) * 1000 - now.getMilliseconds() + 50;
+      const delay = Math.max(100, Math.min(60050, msUntilNextMinute));
 
       timerId = setTimeout(() => {
-        if (isCleanedUp) return
-        updateTimeToNow()
+        if (isCleanedUp || document.visibilityState === 'hidden') return;
+        setCurrentTime(new Date());
+        scheduleNextTick();
+      }, delay);
+    };
 
-        // 最初の分頭同期完了後は、60秒（60000ms）ごとに定期タイマーを設定
-        intervalId = setInterval(() => {
-          if (isCleanedUp) return
-          updateTimeToNow()
-        }, 60000)
-      }, delay)
+    if (document.visibilityState === 'visible') {
+      scheduleNextTick();
     }
 
-    // 初回スケジュール設定
-    scheduleTimer()
-
-    // タブ復帰時にも即座に現在時刻へ同期し、次の00秒へ再スケジュール
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
-        updateTimeToNow()
-        scheduleTimer()
+        setCurrentTime(new Date());
+        scheduleNextTick();
+      } else {
+        clearTimer();
       }
-    }
-    document.addEventListener('visibilitychange', handleVisibilityChange)
+    };
+
+    const handlePageShow = () => {
+      setCurrentTime(new Date());
+      scheduleNextTick();
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pageshow', handlePageShow);
 
     return () => {
-      isCleanedUp = true
-      if (timerId) clearTimeout(timerId)
-      if (intervalId) clearInterval(intervalId)
-      document.removeEventListener('visibilitychange', handleVisibilityChange)
+      isCleanedUp = true;
+      clearTimer();
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pageshow', handlePageShow);
+    };
+  }, [enabled]);
+
+  return currentTime;
+}
+
+export function useTimetableTime(
+  lessons: Lesson[],
+  customTodayKey?: DayOfWeek | null,
+  externalCurrentTime?: Date,
+) {
+  const internalCurrentTime = useCurrentMinute(!externalCurrentTime);
+  const currentTime = externalCurrentTime ?? internalCurrentTime;
+  const minuteBucket = Math.floor(currentTime.getTime() / 60000);
+
+  return useMemo(() => {
+    const jst = getJSTParts(currentTime);
+    const currentMinutes = jst.hour * 60 + jst.minute;
+    const hasSat = hasSaturdayLessons(lessons);
+
+    let calculatedTodayKey: DayOfWeek | null = null;
+    if (jst.day >= 1 && jst.day <= 5) {
+      calculatedTodayKey = ['mon', 'tue', 'wed', 'thu', 'fri'][jst.day - 1] as DayOfWeek;
+    } else if (jst.day === 6 && hasSat) {
+      calculatedTodayKey = 'sat';
     }
-  }, [])
 
-  const { day: jstDay } = getJSTParts(currentTime)
-  // 土曜日に授業が登録されているか判定
-  const hasSaturdayLessons = lessons.some(l => l.day_of_week === 'sat' && l.period > 0 && Boolean(l.lesson_name?.trim()))
+    const todayKey: DayOfWeek | null =
+      customTodayKey !== undefined ? customTodayKey : calculatedTodayKey;
+    const currentDateStr = getJSTDateString(currentTime);
 
-  // 実際のカレンダー上の学校曜日キー（日曜日は平日時間割の「今日」ではないため null。土曜授業なしの土曜も null）
-  let calculatedTodayKey: DayOfWeek | null = null
-  if (jstDay >= 1 && jstDay <= 5) {
-    calculatedTodayKey = (['mon', 'tue', 'wed', 'thu', 'fri'][jstDay - 1]) as DayOfWeek
-  } else if (jstDay === 6 && hasSaturdayLessons) {
-    calculatedTodayKey = 'sat'
-  }
+    const todayPeriods = todayKey ? getPeriodsForDay(todayKey, lessons) : [];
 
-  const todayKey: DayOfWeek | null = customTodayKey ?? calculatedTodayKey
-  const currentDateStr = getJSTDateString(currentTime)
-
-  // 現在の時限を判定（日曜や授業のない日、または終了時刻に達した際は -1）
-  const getCurrentPeriodNum = (): number => {
-    if (!todayKey) return -1
-    const { hour: h, minute: m } = getJSTParts(currentTime)
-    const currentMinutes = h * 60 + m
-
-    const todayPeriods = getPeriodsForDay(todayKey, lessons)
-    for (const p of todayPeriods) {
-      if (currentMinutes >= timeToMinutes(p.start) && currentMinutes < timeToMinutes(p.end)) {
-        return p.num
+    let currentPeriodNum = -1;
+    if (todayKey) {
+      for (const p of todayPeriods) {
+        if (currentMinutes >= timeToMinutes(p.start) && currentMinutes < timeToMinutes(p.end)) {
+          currentPeriodNum = p.num;
+          break;
+        }
       }
     }
-    return -1
-  }
 
-  const currentPeriodNum = getCurrentPeriodNum()
-  
-  // 今日の授業がすでにすべて終了しているかどうかの判定（休日・日曜日は終了扱い）
-  const isAllLessonsFinishedOfToday = todayKey ? isAllLessonsFinished(todayKey, lessons, currentTime) : true
+    const isAllLessonsFinishedOfToday = todayKey
+      ? isAllLessonsFinished(todayKey, lessons, currentTime)
+      : true;
 
-  // 動的な現在の時限ID（授業終了後または休日は -1 とする）
-  const effectiveCurrentPeriodNum = isAllLessonsFinishedOfToday ? -1 : currentPeriodNum
+    const effectiveCurrentPeriodNum = isAllLessonsFinishedOfToday ? -1 : currentPeriodNum;
 
-  // 時計のフォーマット (日本時間に統一)
-  const formattedTime = currentTime.toLocaleTimeString('ja-JP', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-    timeZone: 'Asia/Tokyo'
-  })
+    const formattedTime = `${String(jst.hour).padStart(2, '0')}:${String(jst.minute).padStart(2, '0')}`;
+    const formattedDate = jstDateDisplayFormatter.format(currentTime);
 
-  const formattedDate = currentTime.toLocaleDateString('ja-JP', {
-    month: 'long',
-    day: 'numeric',
-    weekday: 'short',
-    timeZone: 'Asia/Tokyo'
-  })
+    let activeStats: { progress: number; remainingMinutes: number } | null = null;
+    if (todayKey && effectiveCurrentPeriodNum !== -1) {
+      const activeLessonRecord = lessons.find(
+        (l) =>
+          l.day_of_week === todayKey &&
+          l.period === effectiveCurrentPeriodNum &&
+          Boolean(l.lesson_name?.trim()),
+      );
+      if (activeLessonRecord) {
+        const p = todayPeriods.find((item) => item.num === effectiveCurrentPeriodNum);
+        if (p) {
+          const startM = timeToMinutes(p.start);
+          const endM = timeToMinutes(p.end);
+          const totalM = endM - startM;
+          const remainingMinutes = endM - currentMinutes;
+          if (totalM > 0 && remainingMinutes > 0) {
+            const elapsed = Math.max(0, currentMinutes - startM);
+            const progress = Math.min(100, Math.max(0, Math.round((elapsed / totalM) * 100)));
+            activeStats = { progress, remainingMinutes };
+          }
+        }
+      }
+    }
 
-  // 現在時限の進捗率 (0〜100%) と残り分数（0分の場合は終了としてnull）
-  const getActivePeriodStats = (): { progress: number; remainingMinutes: number } | null => {
-    if (!todayKey || currentPeriodNum === -1) return null
-    const { hour: h, minute: m } = getJSTParts(currentTime)
-    const currentMinutes = h * 60 + m
-    const todayPeriods = getPeriodsForDay(todayKey, lessons)
-    const p = todayPeriods.find(item => item.num === currentPeriodNum)
-    if (!p) return null
+    const activeLessonRange =
+      todayKey && effectiveCurrentPeriodNum !== -1
+        ? getActiveLessonRange(todayKey, lessons, effectiveCurrentPeriodNum)
+        : null;
 
-    const startM = timeToMinutes(p.start)
-    const endM = timeToMinutes(p.end)
-    const totalM = endM - startM
-    if (totalM <= 0) return null
+    const nextLessonInfo =
+      todayKey && !isAllLessonsFinishedOfToday
+        ? getNextLessonInfo(todayKey, lessons, currentTime)
+        : null;
 
-    const remainingMinutes = endM - currentMinutes
-    if (remainingMinutes <= 0) return null
-
-    const elapsed = Math.max(0, currentMinutes - startM)
-    const progress = Math.min(100, Math.max(0, Math.round((elapsed / totalM) * 100)))
-
-    return { progress, remainingMinutes }
-  }
-
-  const activeStats = getActivePeriodStats()
-
-  return {
-    currentTime,
-    todayKey,
-    currentPeriodNum,
-    effectiveCurrentPeriodNum,
-    isAllLessonsFinishedOfToday,
-    formattedTime,
-    formattedDate,
-    currentDateStr,
-    activePeriodProgress: activeStats?.progress ?? null,
-    remainingMinutes: activeStats?.remainingMinutes ?? null
-  }
+    return {
+      currentTime,
+      todayKey,
+      currentPeriodNum,
+      effectiveCurrentPeriodNum,
+      isAllLessonsFinishedOfToday,
+      formattedTime,
+      formattedDate,
+      currentDateStr,
+      activePeriodProgress: activeStats?.progress ?? null,
+      remainingMinutes: activeStats?.remainingMinutes ?? null,
+      activeLessonRange,
+      nextLessonInfo,
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lessons, customTodayKey, minuteBucket]);
 }

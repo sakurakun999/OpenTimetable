@@ -1,319 +1,487 @@
-import React, { useState, useMemo } from 'react'
-import { useAuth } from '../hooks/useAuth'
-import { useLessons } from '../hooks/useLessons'
-import { DayOfWeek, Lesson, WeekType } from '../types/database'
-import { useToast } from '../hooks/useToast'
-import { supabase } from '../lib/supabase'
-import { useNavigate } from 'react-router-dom'
-
-// サブコンポーネントのインポート
-import { AdminLoginForm } from './admin/AdminLoginForm'
-import { AdminTimetableEditor } from './admin/AdminTimetableEditor'
-import { CellEditModal } from './admin/CellEditModal'
-import { DayScheduleModal } from './admin/DayScheduleModal'
-import { ConfirmDialog } from './ui/ConfirmDialog'
+import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
+import { useAuth } from '../hooks/useAuth';
+import { useDarkMode } from '../hooks/useDarkMode';
+import { useLessons } from '../hooks/useLessons';
+import { DayOfWeek, Lesson, WeekType } from '../types/database';
+import { useToast } from '../hooks/useToast';
+import { supabase } from '../lib/supabase';
+import { useNavigate } from 'react-router-dom';
+import { getDefaultWeekType, getJSTDateString, hasUnpromotedPastNextLessons } from '../lib/dateUtils';
+import { SITE_CONFIG } from '../config/site';
+import { AdminLoginForm } from './admin/AdminLoginForm';
+import { AdminTimetableEditor } from './admin/AdminTimetableEditor';
+import { CellEditModal } from './admin/CellEditModal';
+import { DayScheduleModal } from './admin/DayScheduleModal';
+import { ConfirmDialog } from './ui/ConfirmDialog';
 
 const getErrorMessage = (error: unknown, fallback: string) => {
-  return error instanceof Error ? error.message : fallback
-}
+  return error instanceof Error ? error.message : fallback;
+};
 
 export function AdminScreen() {
-  const { user, loading: authLoading, logout } = useAuth()
-  const { 
-    lessons, 
-    nextLessons, 
-    hasDataForNextWeek, 
-    loading: lessonsLoading, 
-    saveLesson, 
-    deleteLesson, 
-    saveLessonsBatch, 
-    deleteLessonsBatch, 
-    resetToDefaultLessons, 
+  const { user, loading: authLoading, logout, isConfigured } = useAuth();
+  const { isDark, toggleDarkMode } = useDarkMode();
+  const {
+    lessons,
+    nextLessons,
+    allLessons,
+    hasDataForNextWeek,
+    loading: lessonsLoading,
+    saveLesson,
+    deleteLesson,
+    saveLessonsBatch,
+    deleteLessonsBatch,
+    resetToDefaultLessons,
     rolloverNextToCurrent,
     copyCurrentToNextWeek,
-    refetch 
-  } = useLessons()
-  const { toast } = useToast()
-  const navigate = useNavigate()
+    importLessonsData,
+    refetch,
+  } = useLessons();
+  const { toast } = useToast();
+  const navigate = useNavigate();
 
-  // 編集対象の週 ('current' | 'next')
-  const [adminWeek, setAdminWeek] = useState<WeekType>('current')
+  const [adminWeek, setAdminWeek] = useState<WeekType>(() => getDefaultWeekType());
 
-  // 現在編集対象の週のレッスン
   const activeLessons = useMemo(() => {
-    return adminWeek === 'current' ? lessons : nextLessons
-  }, [adminWeek, lessons, nextLessons])
+    return adminWeek === 'current' ? lessons : nextLessons;
+  }, [adminWeek, lessons, nextLessons]);
 
-  // Seed default lessons if database is empty when admin logs in
-  React.useEffect(() => {
-    if (user) {
-      refetch(true)
+  const autoRolloverExecutedRef = useRef(false);
+  useEffect(() => {
+    if (!user) {
+      autoRolloverExecutedRef.current = false;
+      return;
     }
-  }, [user, refetch])
+    if (autoRolloverExecutedRef.current) return;
+    autoRolloverExecutedRef.current = true;
 
-  // ログインフォーム状態
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [loginSubmitting, setLoginSubmitting] = useState(false)
+    const initAdmin = async () => {
+      const latestAll = await refetch(true, true);
+      const latestNext = latestAll.filter((l) => l.week_type === 'next');
+      const hasNext = latestNext.some(
+        (l) =>
+          l.period >= 1 &&
+          l.period <= SITE_CONFIG.schedule.maxPeriods &&
+          Boolean(l.lesson_name?.trim()),
+      );
+      if (hasNext && hasUnpromotedPastNextLessons(latestNext)) {
+        try {
+          await rolloverNextToCurrent();
+          toast('週の切り替わりに伴い、翌週の時間割を今週へ自動反映しました', 'info');
+          setAdminWeek('current');
+        } catch (err: unknown) {
+          console.warn('Auto rollover notice:', err);
+        }
+      }
+    };
 
-  // 編集モーダル状態
-  const [isModalOpen, setIsModalOpen] = useState(false)
-  const [selectedCell, setSelectedCell] = useState<{ day: DayOfWeek; period: number } | null>(null)
-  const [lessonNameInput, setLessonNameInput] = useState('')
-  const [saveSubmitting, setSaveSubmitting] = useState(false)
-  const inputRef = React.useRef<HTMLInputElement>(null)
+    void initAdmin();
+  }, [user, refetch, rolloverNextToCurrent, toast]);
 
-  // 曜日ごとの授業時間設定状態
-  const [selectedDayForDuration, setSelectedDayForDuration] = useState<DayOfWeek | null>(null)
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [loginError, setLoginError] = useState<string | null>(null);
+  const [loginSubmitting, setLoginSubmitting] = useState(false);
 
-  // 確認ダイアログ状態
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [selectedCell, setSelectedCell] = useState<{ day: DayOfWeek; period: number } | null>(null);
+  const [lessonNameInput, setLessonNameInput] = useState('');
+  const [saveSubmitting, setSaveSubmitting] = useState(false);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const [selectedDayForDuration, setSelectedDayForDuration] = useState<DayOfWeek | null>(null);
+
   const [confirmConfig, setConfirmConfig] = useState<{
-    isOpen: boolean
-    title: string
-    message: string
-    confirmLabel?: string
-    variant?: 'danger' | 'warning' | 'primary'
-    onConfirm: () => void
+    isOpen: boolean;
+    title: string;
+    message: string;
+    confirmLabel?: string;
+    variant?: 'danger' | 'warning' | 'primary';
+    onConfirm: () => void;
   }>({
     isOpen: false,
     title: '',
     message: '',
-    onConfirm: () => {}
-  })
+    onConfirm: () => {},
+  });
 
-  // モーダル閉じるハンドラのメモ化
-  const handleCloseCellModal = React.useCallback(() => {
-    setIsModalOpen(false)
-    setBulkEditMode(false)
-  }, [])
+  const [isSelectMode, setIsSelectMode] = useState(false);
+  const [selectedCellKeys, setSelectedCellKeys] = useState<string[]>([]);
+  const [bulkEditMode, setBulkEditMode] = useState(false);
 
-  const handleCloseDurationModal = React.useCallback(() => {
-    setSelectedDayForDuration(null)
-  }, [])
+  const handleCloseCellModal = useCallback(() => {
+    setIsModalOpen(false);
+    setBulkEditMode(false);
+  }, []);
 
-  const handleCancelConfirm = React.useCallback(() => {
-    setConfirmConfig(prev => ({ ...prev, isOpen: false }))
-  }, [])
+  const handleCloseDurationModal = useCallback(() => {
+    setSelectedDayForDuration(null);
+  }, []);
 
-  // 複数選択モード状態
-  const [isSelectMode, setIsSelectMode] = useState(false)
-  const [selectedCellKeys, setSelectedCellKeys] = useState<string[]>([])
-  const [bulkEditMode, setBulkEditMode] = useState(false)
+  const handleCancelConfirm = useCallback(() => {
+    setConfirmConfig((prev) => ({ ...prev, isOpen: false }));
+  }, []);
 
-  // ログイン処理
+  const mapAuthErrorMessage = (err: unknown): string => {
+    const raw = getErrorMessage(err, 'ログインに失敗しました');
+    const lower = raw.toLowerCase();
+    if (lower.includes('invalid login credentials')) {
+      return 'メールアドレスまたはパスワードが正しくありません。';
+    }
+    if (lower.includes('too many requests') || lower.includes('rate limit')) {
+      return '試行回数が上限に達しました。しばらく時間をおいてから再度お試しください。';
+    }
+    if (lower.includes('network') || lower.includes('fetch')) {
+      return '通信エラーが発生しました。ネットワーク接続を確認してください。';
+    }
+    return raw;
+  };
+
   const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!email.trim() || !password.trim()) {
-      toast('メールアドレスとパスワードを入力してください', 'error')
-      return
+    e.preventDefault();
+    if (loginSubmitting || !isConfigured) return;
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !password.trim()) {
+      const msg = 'メールアドレスとパスワードを入力してください。';
+      setLoginError(msg);
+      toast(msg, 'error');
+      return;
     }
 
     try {
-      setLoginSubmitting(true)
+      setLoginError(null);
+      setLoginSubmitting(true);
       const { error } = await supabase.auth.signInWithPassword({
-        email,
-        password
-      })
-      if (error) throw error
-      toast('ログインしました', 'success')
+        email: trimmedEmail,
+        password,
+      });
+      if (error) throw error;
+      setPassword('');
+      setLoginError(null);
+      toast('ログインしました', 'success');
     } catch (err: unknown) {
-      console.error('Login error:', err)
-      toast(getErrorMessage(err, 'ログインに失敗しました'), 'error')
+      console.error('Login error:', err);
+      const msg = mapAuthErrorMessage(err);
+      setLoginError(msg);
+      toast(msg, 'error');
     } finally {
-      setLoginSubmitting(false)
+      setLoginSubmitting(false);
     }
-  }
+  };
+
+  const handleLogout = useCallback(async () => {
+    setPassword('');
+    setLoginError(null);
+    setIsModalOpen(false);
+    setSelectedCell(null);
+    setLessonNameInput('');
+    setSelectedDayForDuration(null);
+    setIsSelectMode(false);
+    setSelectedCellKeys([]);
+    setBulkEditMode(false);
+    setConfirmConfig((prev) => ({ ...prev, isOpen: false }));
+    await logout();
+  }, [logout]);
 
   const toggleCellSelection = (day: DayOfWeek, period: number) => {
-    const key = `${day}-${period}`
-    setSelectedCellKeys(prev => 
-      prev.includes(key) ? prev.filter(k => k !== key) : [...prev, key]
-    )
-  }
+    const key = `${day}-${period}`;
+    setSelectedCellKeys((prev) =>
+      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key],
+    );
+  };
 
-  // コマ（セル）クリック時の処理
   const handleCellClick = (day: DayOfWeek, period: number, currentLesson?: Lesson) => {
     if (isSelectMode) {
-      toggleCellSelection(day, period)
+      toggleCellSelection(day, period);
     } else {
-      setBulkEditMode(false)
-      setSelectedCell({ day, period })
-      setLessonNameInput(currentLesson ? currentLesson.lesson_name : '')
-      setIsModalOpen(true)
+      setBulkEditMode(false);
+      setSelectedCell({ day, period });
+      setLessonNameInput(currentLesson ? currentLesson.lesson_name : '');
+      setIsModalOpen(true);
     }
-  }
+  };
 
-  // 曜日ヘッダークリック時の処理 (時間割設定用)
   const handleDayHeaderClick = (day: DayOfWeek) => {
-    setSelectedDayForDuration(day)
-  }
+    setSelectedDayForDuration(day);
+  };
 
-  // 授業の保存
   const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault()
-    
+    e.preventDefault();
+    if (saveSubmitting) return;
+
+    const trimmedName = lessonNameInput.trim();
+    if (!trimmedName) {
+      toast('授業名を入力してください（空きコマにする場合は削除ボタンを使用してください）', 'error');
+      return;
+    }
+
     if (bulkEditMode) {
-      if (selectedCellKeys.length === 0) return
+      if (selectedCellKeys.length === 0) return;
       try {
-        setSaveSubmitting(true)
-        const cells = selectedCellKeys.map(key => {
-          const [day, periodStr] = key.split('-')
-          return { day_of_week: day as DayOfWeek, period: parseInt(periodStr, 10) }
-        })
-        await saveLessonsBatch(cells, lessonNameInput, adminWeek)
-        toast('選択したすべての授業スケジュールを更新しました', 'success')
-        setIsModalOpen(false)
-        setBulkEditMode(false)
-        setSelectedCellKeys([])
-        setIsSelectMode(false)
+        setSaveSubmitting(true);
+        const cells = selectedCellKeys.map((key) => {
+          const [day, periodStr] = key.split('-');
+          return { day_of_week: day as DayOfWeek, period: parseInt(periodStr, 10) };
+        });
+        await saveLessonsBatch(cells, trimmedName, adminWeek);
+        toast(
+          `${adminWeek === 'next' ? '翌週' : '今週'}の選択した授業スケジュールを更新しました`,
+          'success',
+        );
+        setIsModalOpen(false);
+        setBulkEditMode(false);
+        setSelectedCellKeys([]);
+        setIsSelectMode(false);
       } catch (err: unknown) {
-        toast(getErrorMessage(err, '一括保存に失敗しました'), 'error')
+        toast(getErrorMessage(err, '一括保存に失敗しました'), 'error');
       } finally {
-        setSaveSubmitting(false)
+        setSaveSubmitting(false);
       }
     } else {
-      if (!selectedCell) return
+      if (!selectedCell) return;
       try {
-        setSaveSubmitting(true)
-        await saveLesson(selectedCell.day, selectedCell.period, lessonNameInput, adminWeek)
-        toast('授業スケジュールを更新しました', 'success')
-        setIsModalOpen(false)
+        setSaveSubmitting(true);
+        await saveLesson(selectedCell.day, selectedCell.period, trimmedName, adminWeek);
+        toast('授業スケジュールを更新しました', 'success');
+        setIsModalOpen(false);
       } catch (err: unknown) {
-        toast(getErrorMessage(err, '保存に失敗しました'), 'error')
+        toast(getErrorMessage(err, '保存に失敗しました'), 'error');
       } finally {
-        setSaveSubmitting(false)
+        setSaveSubmitting(false);
       }
     }
-  }
+  };
 
-  // 授業の削除
   const handleDelete = async () => {
-    if (!selectedCell) return
+    if (!selectedCell || saveSubmitting) return;
 
     try {
-      setSaveSubmitting(true)
-      await deleteLesson(selectedCell.day, selectedCell.period, adminWeek)
-      toast('授業スケジュールを削除しました', 'success')
-      setIsModalOpen(false)
+      setSaveSubmitting(true);
+      await deleteLesson(selectedCell.day, selectedCell.period, adminWeek);
+      toast('授業スケジュールを削除しました', 'success');
+      setIsModalOpen(false);
     } catch (err: unknown) {
-      toast(getErrorMessage(err, '削除に失敗しました'), 'error')
+      toast(getErrorMessage(err, '削除に失敗しました'), 'error');
     } finally {
-      setSaveSubmitting(false)
+      setSaveSubmitting(false);
     }
-  }
+  };
 
-  // 授業の一括削除
   const handleBulkDelete = () => {
-    if (selectedCellKeys.length === 0) return
+    if (selectedCellKeys.length === 0 || saveSubmitting) return;
+    const weekLabel = adminWeek === 'next' ? '翌週' : '今週';
     setConfirmConfig({
       isOpen: true,
-      title: '授業の一括削除',
-      message: `選択した ${selectedCellKeys.length} 個のコマの授業をすべて削除しますか？この操作は取り消せません。`,
+      title: `${weekLabel}の授業を一括削除`,
+      message: `${weekLabel}で選択した ${selectedCellKeys.length} 個のコマの授業をすべて削除しますか？この操作は取り消せません。`,
       confirmLabel: '一括削除する',
       variant: 'danger',
       onConfirm: async () => {
-        setConfirmConfig(prev => ({ ...prev, isOpen: false }))
+        setConfirmConfig((prev) => ({ ...prev, isOpen: false }));
         try {
-          setSaveSubmitting(true)
-          const cells = selectedCellKeys.map(key => {
-            const [day, periodStr] = key.split('-')
-            return { day_of_week: day as DayOfWeek, period: parseInt(periodStr, 10) }
-          })
-          await deleteLessonsBatch(cells, adminWeek)
-          toast('選択したすべての授業スケジュールを削除しました', 'success')
-          setSelectedCellKeys([])
-          setIsSelectMode(false)
+          setSaveSubmitting(true);
+          const cells = selectedCellKeys.map((key) => {
+            const [day, periodStr] = key.split('-');
+            return { day_of_week: day as DayOfWeek, period: parseInt(periodStr, 10) };
+          });
+          await deleteLessonsBatch(cells, adminWeek);
+          toast(`${weekLabel}の選択した授業スケジュールを削除しました`, 'success');
+          setSelectedCellKeys([]);
+          setIsSelectMode(false);
         } catch (err: unknown) {
-          toast(getErrorMessage(err, '一括削除に失敗しました'), 'error')
+          toast(getErrorMessage(err, '一括削除に失敗しました'), 'error');
         } finally {
-          setSaveSubmitting(false)
+          setSaveSubmitting(false);
         }
-      }
-    })
-  }
+      },
+    });
+  };
 
-  // 翌週を今週へ反映（昇格）
   const handleRolloverWeek = () => {
+    if (saveSubmitting) return;
     setConfirmConfig({
       isOpen: true,
       title: '翌週の時間割を今週へ反映',
-      message: '翌週の時間割データを今週の時間割へ反映（昇格）します。現在の今週データは上書きされ、翌週データはクリアされます。よろしいですか？',
+      message:
+        '翌週の時間割データを今週の時間割へ反映（昇格）します。現在の今週データは上書きされ、翌週データはクリアされます。よろしいですか？',
       confirmLabel: '反映する',
-      variant: 'primary',
+      variant: 'warning',
       onConfirm: async () => {
-        setConfirmConfig(prev => ({ ...prev, isOpen: false }))
+        setConfirmConfig((prev) => ({ ...prev, isOpen: false }));
         try {
-          setSaveSubmitting(true)
-          await rolloverNextToCurrent()
-          toast('翌週の時間割を今週へ正常に反映しました', 'success')
-          setAdminWeek('current')
+          setSaveSubmitting(true);
+          await rolloverNextToCurrent();
+          toast('翌週の時間割を今週へ反映しました', 'success');
+          setAdminWeek('current');
         } catch (err: unknown) {
-          toast(getErrorMessage(err, '週の切り替えに失敗しました'), 'error')
+          toast(getErrorMessage(err, '週の切り替えに失敗しました'), 'error');
         } finally {
-          setSaveSubmitting(false)
+          setSaveSubmitting(false);
         }
-      }
-    })
-  }
+      },
+    });
+  };
 
-  // 今週を翌週へ複製
   const handleCopyCurrentToNext = () => {
+    if (saveSubmitting) return;
     setConfirmConfig({
       isOpen: true,
       title: '今週の時間割を翌週へ複製',
-      message: '現在の今週の時間割を、翌週の時間割枠へコピーします。既存の翌週データは上書きされます。よろしいですか？',
+      message:
+        '現在の今週の時間割を、翌週の時間割枠へコピーします。既存の翌週データは上書きされます。よろしいですか？',
       confirmLabel: '複製する',
-      variant: 'primary',
+      variant: 'warning',
       onConfirm: async () => {
-        setConfirmConfig(prev => ({ ...prev, isOpen: false }))
+        setConfirmConfig((prev) => ({ ...prev, isOpen: false }));
         try {
-          setSaveSubmitting(true)
-          await copyCurrentToNextWeek()
-          toast('今週の時間割を翌週へ正常にコピーしました', 'success')
+          setSaveSubmitting(true);
+          await copyCurrentToNextWeek();
+          toast('今週の時間割を翌週へ複製しました', 'success');
+          setAdminWeek('next');
         } catch (err: unknown) {
-          toast(getErrorMessage(err, '翌週へのコピーに失敗しました'), 'error')
+          toast(getErrorMessage(err, '翌週への複製に失敗しました'), 'error');
         } finally {
-          setSaveSubmitting(false)
+          setSaveSubmitting(false);
         }
-      }
-    })
-  }
+      },
+    });
+  };
 
-  // 初期化リセット処理
   const handleReset = () => {
+    if (saveSubmitting) return;
+    const weekLabel = adminWeek === 'next' ? '翌週' : '今週';
     setConfirmConfig({
       isOpen: true,
-      title: `${adminWeek === 'next' ? '翌週' : '今週'}時間割データの初期化リセット`,
-      message: `【警告】${adminWeek === 'next' ? '翌週' : '今週'}のすべての時間割データを初期状態（デフォルトデータ）に戻しますか？この操作は取り消せません。`,
-      confirmLabel: 'リセットを実行',
+      title: `${weekLabel}の時間割を初期リセット`,
+      message: `${weekLabel}の時間割と特別時程をすべて標準サンプル時間割へリセットします。よろしいですか？`,
+      confirmLabel: 'リセットする',
       variant: 'danger',
       onConfirm: async () => {
-        setConfirmConfig(prev => ({ ...prev, isOpen: false }))
+        setConfirmConfig((prev) => ({ ...prev, isOpen: false }));
         try {
-          setSaveSubmitting(true)
-          await resetToDefaultLessons(adminWeek)
-          toast(`${adminWeek === 'next' ? '翌週' : '今週'}の時間割データをリセットしました`, 'success')
-          setSelectedCellKeys([])
-          setIsSelectMode(false)
+          setSaveSubmitting(true);
+          await resetToDefaultLessons(adminWeek);
+          toast(`${weekLabel}の時間割を初期状態にリセットしました`, 'success');
         } catch (err: unknown) {
-          toast(getErrorMessage(err, 'リセットに失敗しました'), 'error')
+          toast(getErrorMessage(err, 'リセットに失敗しました'), 'error');
         } finally {
-          setSaveSubmitting(false)
+          setSaveSubmitting(false);
         }
-      }
-    })
-  }
+      },
+    });
+  };
 
-  // 認証のローディング中
+  const handleExportJson = useCallback(() => {
+    const payload = {
+      version: '2.0.0',
+      exported_at: new Date().toISOString(),
+      lessons: allLessons.map((l) => ({
+        week_type: l.week_type || 'current',
+        day_of_week: l.day_of_week,
+        period: l.period,
+        lesson_name: l.lesson_name,
+      })),
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `timetable-${getJSTDateString(new Date())}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast('時間割データを JSON で書き出しました', 'success');
+  }, [allLessons, toast]);
+
+  const handleImportJsonClick = useCallback(() => {
+    fileInputRef.current?.click();
+  }, []);
+
+  const handleImportFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    if (file.size > 512 * 1024) {
+      toast('ファイルサイズが大きすぎます（上限 512KB）', 'error');
+      return;
+    }
+
+    try {
+      const text = await file.text();
+      const parsed: unknown = JSON.parse(text);
+      const rawList = Array.isArray(parsed)
+        ? parsed
+        : parsed && typeof parsed === 'object' && Array.isArray((parsed as { lessons?: unknown }).lessons)
+          ? (parsed as { lessons: unknown[] }).lessons
+          : null;
+
+      if (!rawList) {
+        throw new Error('JSON 形式が不正です（lessons 配列が必要です）。');
+      }
+
+      const validEntries = rawList.filter(
+        (
+          item,
+        ): item is {
+          week_type?: WeekType;
+          day_of_week: DayOfWeek;
+          period: number;
+          lesson_name: string;
+        } =>
+          item !== null &&
+          typeof item === 'object' &&
+          typeof (item as Lesson).day_of_week === 'string' &&
+          typeof (item as Lesson).period === 'number' &&
+          typeof (item as Lesson).lesson_name === 'string',
+      );
+
+      if (validEntries.length === 0) {
+        throw new Error('有効な授業データが見つかりませんでした。');
+      }
+
+      setConfirmConfig({
+        isOpen: true,
+        title: 'JSON から時間割を復元',
+        message: `${validEntries.length} 件のデータを読み込みます。含まれる週（今週・翌週）の既存データは上書きされます。よろしいですか？`,
+        confirmLabel: '読み込む',
+        variant: 'warning',
+        onConfirm: async () => {
+          setConfirmConfig((prev) => ({ ...prev, isOpen: false }));
+          try {
+            setSaveSubmitting(true);
+            const res = await importLessonsData(validEntries);
+            toast(
+              `JSON を反映しました（今週 ${res.currentCount}件 / 翌週 ${res.nextCount}件）`,
+              'success',
+            );
+          } catch (err: unknown) {
+            toast(getErrorMessage(err, 'JSON インポートに失敗しました'), 'error');
+          } finally {
+            setSaveSubmitting(false);
+          }
+        },
+      });
+    } catch (err: unknown) {
+      toast(getErrorMessage(err, 'JSON ファイルの解析に失敗しました'), 'error');
+    }
+  };
+
   if (authLoading) {
     return (
-      <div className="min-h-dvh bg-background flex items-center justify-center text-muted-foreground select-none" role="status" aria-live="polite">
-        <span className="text-sm font-medium tracking-wider text-muted-foreground/80 animate-pulse">読み込み中…</span>
+      <div
+        className="min-h-dvh bg-background text-foreground flex items-center justify-center p-6"
+        role="status"
+        aria-live="polite"
+      >
+        <div className="flex flex-col items-center gap-3">
+          <div className="size-8 border-2 border-rose-500/30 border-t-rose-500 rounded-full animate-spin" />
+          <p className="text-sm font-medium text-muted-foreground">認証状態を確認中…</p>
+        </div>
       </div>
-    )
+    );
   }
 
-  // ① 未ログイン時のログイン画面
   if (!user) {
     return (
       <AdminLoginForm
@@ -321,16 +489,26 @@ export function AdminScreen() {
         setEmail={setEmail}
         password={password}
         setPassword={setPassword}
+        loginError={loginError}
         loginSubmitting={loginSubmitting}
+        isConfigured={isConfigured}
         handleLogin={handleLogin}
         onBack={() => navigate('/')}
       />
-    )
+    );
   }
 
-  // ② ログイン済みの管理者ダッシュボード
   return (
     <>
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="application/json,.json"
+        className="hidden"
+        onChange={handleImportFileChange}
+        aria-hidden="true"
+      />
+
       <AdminTimetableEditor
         lessons={activeLessons}
         lessonsLoading={lessonsLoading}
@@ -350,12 +528,15 @@ export function AdminScreen() {
         handleDayHeaderClick={handleDayHeaderClick}
         handleCellClick={handleCellClick}
         handleReset={handleReset}
-        onLogout={logout}
+        onExportJson={handleExportJson}
+        onImportJsonClick={handleImportJsonClick}
+        onLogout={handleLogout}
         onGoBack={() => navigate('/')}
+        isDark={isDark}
+        toggleDarkMode={toggleDarkMode}
         toast={toast}
       />
 
-      {/* 編集ダイアログ */}
       <CellEditModal
         isOpen={isModalOpen}
         onClose={handleCloseCellModal}
@@ -371,17 +552,14 @@ export function AdminScreen() {
         lessons={activeLessons}
       />
 
-      {/* 曜日別授業時間設定ダイアログ */}
       <DayScheduleModal
         selectedDay={selectedDayForDuration}
         onClose={handleCloseDurationModal}
         lessons={activeLessons}
         saveLesson={(day, period, name) => saveLesson(day, period, name, adminWeek)}
         deleteLesson={(day, period) => deleteLesson(day, period, adminWeek)}
-        onSuccess={() => refetch(true, true)}
       />
 
-      {/* 非同期確認ダイアログ */}
       <ConfirmDialog
         isOpen={confirmConfig.isOpen}
         title={confirmConfig.title}
@@ -392,5 +570,5 @@ export function AdminScreen() {
         onCancel={handleCancelConfirm}
       />
     </>
-  )
+  );
 }

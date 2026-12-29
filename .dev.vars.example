@@ -1,6 +1,5 @@
 # Cloudflare Workers ローカル開発用環境変数テンプレート (.dev.vars)
-# 実際の開発時は .dev.vars にコピーして適切な値を設定してください。
-# 本番環境では Cloudflare Dashboard > Settings > Variables and Secrets で設定します。
+# 未設定のままでもサンプル時間割によるデモモードで動作します。
+# 本番環境では Cloudflare Dashboard の Worker Secrets (SUPABASE_URL / SUPABASE_ANON_KEY) に設定してください。
 SUPABASE_URL=https://your-project.supabase.co
 SUPABASE_ANON_KEY=your-supabase-anon-key
-ADMIN_API_KEY=your-admin-api-key

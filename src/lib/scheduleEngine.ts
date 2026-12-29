@@ -1,41 +1,55 @@
+import { SITE_CONFIG } from '../config/site';
 import type {
   Lesson,
   DayOfWeek,
   PeriodTimeInfo,
   SpecialScheduleConfig,
-  ScheduleDayInfo
-} from '../types/database'
+  ScheduleDayInfo,
+} from '../types/database';
+import { getJSTParts, timeToMinutes } from './dateUtils';
 
-/**
- * HH:mm 形式の時刻文字列に指定した分数を加算
- */
+const HH_MM_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+const PURE_INTEGER_PATTERN = /^\d+$/;
+
+const {
+  defaultStartTime,
+  defaultLessonMinutes,
+  defaultBreakMinutes,
+  defaultLunchBreakMinutes,
+  lunchAfterPeriod,
+  maxPeriods,
+} = SITE_CONFIG.schedule;
+
+export function isValidTimeString(timeStr: string): boolean {
+  return HH_MM_PATTERN.test(timeStr);
+}
+
 export function addMinutesToTime(timeStr: string, minutesToAdd: number): string {
+  if (!isValidTimeString(timeStr) || !Number.isFinite(minutesToAdd)) {
+    return defaultStartTime;
+  }
   const [h, m] = timeStr.split(':').map(Number);
-  const totalMinutes = h * 60 + m + minutesToAdd;
-  const newH = Math.floor(totalMinutes / 60) % 24;
-  const newM = totalMinutes % 60;
+  const rawMinutes = h * 60 + m + Math.trunc(minutesToAdd);
+  const normalized = ((rawMinutes % 1440) + 1440) % 1440;
+  const newH = Math.floor(normalized / 60);
+  const newM = normalized % 60;
   return `${String(newH).padStart(2, '0')}:${String(newM).padStart(2, '0')}`;
 }
 
-/**
- * 任意の授業分数および休憩時間から1〜7限のタイムラインを自動算出
- */
 export function calculateUniformPeriods(
   lessonMinutes: number,
-  breakMinutes: number = 10,
-  lunchBreakMinutes: number = 45,
-  startTime: string = '08:40'
+  breakMinutes: number = defaultBreakMinutes,
+  lunchBreakMinutes: number = defaultLunchBreakMinutes,
+  startTime: string = defaultStartTime,
 ): PeriodTimeInfo[] {
   const periods: PeriodTimeInfo[] = [];
   let currentStart = startTime;
 
-  for (let num = 1; num <= 7; num++) {
+  for (let num = 1; num <= maxPeriods; num++) {
     const end = addMinutesToTime(currentStart, lessonMinutes);
     periods.push({ num, start: currentStart, end });
 
-    // 次の時限の開始時刻を計算
-    if (num === 4) {
-      // 4限後は昼休み
+    if (num === lunchAfterPeriod) {
       currentStart = addMinutesToTime(end, lunchBreakMinutes);
     } else {
       currentStart = addMinutesToTime(end, breakMinutes);
@@ -45,85 +59,88 @@ export function calculateUniformPeriods(
   return periods;
 }
 
-/**
- * 標準の時程タイムライン（50分 / 45分 / 40分）
- */
-export const STANDARD_PERIODS_50: PeriodTimeInfo[] = [
-  { num: 1, start: '08:40', end: '09:30' },
-  { num: 2, start: '09:40', end: '10:30' },
-  { num: 3, start: '10:40', end: '11:30' },
-  { num: 4, start: '11:40', end: '12:30' },
-  { num: 5, start: '13:15', end: '14:05' },
-  { num: 6, start: '14:15', end: '15:05' },
-  { num: 7, start: '15:15', end: '16:05' }
-];
+export const STANDARD_PERIODS_50: PeriodTimeInfo[] = calculateUniformPeriods(defaultLessonMinutes);
+export const STANDARD_PERIODS_45: PeriodTimeInfo[] = calculateUniformPeriods(45);
+export const STANDARD_PERIODS_40: PeriodTimeInfo[] = calculateUniformPeriods(40);
 
-export const STANDARD_PERIODS_45: PeriodTimeInfo[] = [
-  { num: 1, start: '08:40', end: '09:25' },
-  { num: 2, start: '09:35', end: '10:20' },
-  { num: 3, start: '10:30', end: '11:15' },
-  { num: 4, start: '11:25', end: '12:10' },
-  { num: 5, start: '12:55', end: '13:40' },
-  { num: 6, start: '13:50', end: '14:35' },
-  { num: 7, start: '14:45', end: '15:30' }
-];
-
-export const STANDARD_PERIODS_40: PeriodTimeInfo[] = [
-  { num: 1, start: '08:40', end: '09:20' },
-  { num: 2, start: '09:30', end: '10:10' },
-  { num: 3, start: '10:20', end: '11:00' },
-  { num: 4, start: '11:10', end: '11:50' },
-  { num: 5, start: '12:35', end: '13:15' },
-  { num: 6, start: '13:25', end: '14:05' },
-  { num: 7, start: '14:15', end: '14:55' }
-];
-
-/**
- * 指定した曜日の時程設定（通常/45分/40分/特別）の完全な情報を取得
- */
 export const getScheduleInfoForDay = (day: string, lessons: Lesson[]): ScheduleDayInfo => {
-  const durationRecord = lessons.find(l => l.day_of_week === day && l.period === 0);
+  const durationRecord = lessons.find((l) => l.day_of_week === day && l.period === 0);
   if (!durationRecord || !durationRecord.lesson_name || durationRecord.lesson_name.trim() === '') {
     return {
       type: 'standard',
       badgeLabel: null,
       fullLabel: '通常時程',
-      duration: 50,
-      periods: STANDARD_PERIODS_50
+      duration: defaultLessonMinutes,
+      periods: STANDARD_PERIODS_50,
     };
   }
 
   const raw = durationRecord.lesson_name.trim();
 
-  // 1. JSON 形式（特別時程）の場合
   if (raw.startsWith('{')) {
     try {
       const parsed: SpecialScheduleConfig = JSON.parse(raw);
-      if (parsed.type === 'custom' && parsed.periods && parsed.periods.length > 0) {
-        // 時限ごとのカスタム
-        const firstDur = parsed.periods[0] ? Math.max(10, (parseInt(parsed.periods[0].end.split(':')[0]) * 60 + parseInt(parsed.periods[0].end.split(':')[1])) - (parseInt(parsed.periods[0].start.split(':')[0]) * 60 + parseInt(parsed.periods[0].start.split(':')[1]))) : 50;
-        return {
-          type: 'special',
-          badgeLabel: '特別',
-          fullLabel: '特別時程',
-          duration: firstDur,
-          periods: parsed.periods
-        };
+      if (parsed.type === 'custom' && Array.isArray(parsed.periods) && parsed.periods.length > 0) {
+        const validPeriods = parsed.periods
+          .filter(
+            (p): p is PeriodTimeInfo =>
+              Boolean(p) &&
+              Number.isInteger(p.num) &&
+              p.num >= 1 &&
+              p.num <= maxPeriods &&
+              typeof p.start === 'string' &&
+              typeof p.end === 'string' &&
+              isValidTimeString(p.start) &&
+              isValidTimeString(p.end) &&
+              timeToMinutes(p.end) > timeToMinutes(p.start),
+          )
+          .sort((a, b) => a.num - b.num);
+        if (validPeriods.length > 0) {
+          const firstDur = Math.max(
+            10,
+            timeToMinutes(validPeriods[0].end) - timeToMinutes(validPeriods[0].start),
+          );
+          return {
+            type: 'special',
+            badgeLabel: '特別',
+            fullLabel: '特別時程',
+            duration: firstDur,
+            periods: validPeriods,
+          };
+        }
       }
-      if (parsed.type === 'uniform' && parsed.duration) {
-        // 任意分数の一括時程
-        const uniformPeriods = calculateUniformPeriods(
-          parsed.duration,
-          parsed.breakMinutes ?? 10,
-          parsed.lunchBreakMinutes ?? 45,
-          parsed.startTime ?? '08:40'
-        );
+      if (
+        parsed.type === 'uniform' &&
+        typeof parsed.duration === 'number' &&
+        Number.isFinite(parsed.duration) &&
+        parsed.duration >= 10 &&
+        parsed.duration <= 180
+      ) {
+        const breakMin =
+          typeof parsed.breakMinutes === 'number' &&
+          Number.isFinite(parsed.breakMinutes) &&
+          parsed.breakMinutes >= 0 &&
+          parsed.breakMinutes <= 120
+            ? parsed.breakMinutes
+            : defaultBreakMinutes;
+        const lunchMin =
+          typeof parsed.lunchBreakMinutes === 'number' &&
+          Number.isFinite(parsed.lunchBreakMinutes) &&
+          parsed.lunchBreakMinutes >= 0 &&
+          parsed.lunchBreakMinutes <= 180
+            ? parsed.lunchBreakMinutes
+            : defaultLunchBreakMinutes;
+        const startT =
+          typeof parsed.startTime === 'string' && isValidTimeString(parsed.startTime)
+            ? parsed.startTime
+            : defaultStartTime;
+        const uniformPeriods = calculateUniformPeriods(parsed.duration, breakMin, lunchMin, startT);
         return {
           type: 'special',
           badgeLabel: '特別',
           fullLabel: '特別時程',
           duration: parsed.duration,
-          periods: uniformPeriods
+          periods: uniformPeriods,
         };
       }
     } catch {
@@ -131,44 +148,42 @@ export const getScheduleInfoForDay = (day: string, lessons: Lesson[]): ScheduleD
     }
   }
 
-  // 2. 数値の場合
-  const durNum = parseInt(raw, 10);
-  if (durNum === 45) {
+  const durNum = PURE_INTEGER_PATTERN.test(raw) ? parseInt(raw, 10) : NaN;
+  if (durNum === 45 && defaultLessonMinutes !== 45) {
     return {
       type: 'shortened_45',
       badgeLabel: '45分',
       fullLabel: '45分時程',
       duration: 45,
-      periods: STANDARD_PERIODS_45
+      periods: STANDARD_PERIODS_45,
     };
   }
-  if (durNum === 40) {
+  if (durNum === 40 && defaultLessonMinutes !== 40) {
     return {
       type: 'shortened_40',
       badgeLabel: '40分',
       fullLabel: '40分時程',
       duration: 40,
-      periods: STANDARD_PERIODS_40
+      periods: STANDARD_PERIODS_40,
     };
   }
-  if (durNum === 50 || isNaN(durNum)) {
+  if (durNum === defaultLessonMinutes || isNaN(durNum) || durNum < 10 || durNum > 180) {
     return {
       type: 'standard',
       badgeLabel: null,
       fullLabel: '通常時程',
-      duration: 50,
-      periods: STANDARD_PERIODS_50
+      duration: defaultLessonMinutes,
+      periods: STANDARD_PERIODS_50,
     };
   }
 
-  // それ以外の任意の分数（例: 35分、48分など）
   const customUniform = calculateUniformPeriods(durNum);
   return {
     type: 'special',
     badgeLabel: '特別',
     fullLabel: '特別時程',
     duration: durNum,
-    periods: customUniform
+    periods: customUniform,
   };
 };
 
@@ -180,42 +195,135 @@ export const getPeriodsForDay = (day: string, lessons: Lesson[]): PeriodTimeInfo
   return getScheduleInfoForDay(day, lessons).periods;
 };
 
-/**
- * 指定した曜日に登録されている最後の授業の時限（1〜7）を取得
- * 授業が1つも登録されていない場合は 0 を返却
- */
 export function getLastPeriodNumForDay(day: DayOfWeek, lessons: Lesson[]): number {
   const activePeriods = lessons
-    .filter(l => l.day_of_week === day && l.period > 0 && l.lesson_name && l.lesson_name.trim() !== '')
-    .map(l => l.period);
+    .filter((l) => l.day_of_week === day && l.period > 0 && l.lesson_name && l.lesson_name.trim() !== '')
+    .map((l) => l.period);
   return activePeriods.length > 0 ? Math.max(...activePeriods) : 0;
 }
 
-/**
- * 今日のすべての授業が終了しているか判定
- */
 export function isAllLessonsFinished(day: DayOfWeek, lessons: Lesson[], currentTime: Date): boolean {
   const lastPeriodNum = getLastPeriodNumForDay(day, lessons);
-  if (lastPeriodNum === 0) return true; // 授業がない場合は終了
+  if (lastPeriodNum === 0) return true;
 
   const periods = getPeriodsForDay(day, lessons);
-  const lastPeriodInfo = periods.find(p => p.num === lastPeriodNum);
+  const lastPeriodInfo = periods.find((p) => p.num === lastPeriodNum);
   if (!lastPeriodInfo) return true;
 
-  // 時・分を分換算して比較
-  const formatter = new Intl.DateTimeFormat('ja-JP', {
-    hour: 'numeric',
-    minute: 'numeric',
-    hour12: false,
-    timeZone: 'Asia/Tokyo'
-  });
-  const parts = formatter.formatToParts(currentTime);
-  const hour = parseInt(parts.find(p => p.type === 'hour')?.value || '0', 10);
-  const minute = parseInt(parts.find(p => p.type === 'minute')?.value || '0', 10);
+  const { hour, minute } = getJSTParts(currentTime);
   const currentMinutes = hour * 60 + minute;
-
-  const [endH, endM] = lastPeriodInfo.end.split(':').map(Number);
-  const lastLessonEndMinutes = endH * 60 + endM;
+  const lastLessonEndMinutes = timeToMinutes(lastPeriodInfo.end);
 
   return currentMinutes >= lastLessonEndMinutes;
+}
+
+export interface LessonRangeInfo {
+  startPeriod: number;
+  endPeriod: number;
+  start: string;
+  end: string;
+  lesson: Lesson;
+}
+
+export interface NextLessonInfo extends LessonRangeInfo {
+  minutesUntilStart: number;
+}
+
+export function getActiveLessonRange(
+  day: DayOfWeek,
+  lessons: Lesson[],
+  currentPeriodNum: number,
+  normalizeName?: (name: string) => string,
+): LessonRangeInfo | null {
+  if (currentPeriodNum < 1) return null;
+  const periods = getPeriodsForDay(day, lessons);
+  const currentIdx = periods.findIndex((p) => p.num === currentPeriodNum);
+  if (currentIdx === -1) return null;
+
+  const getLessonAt = (num: number) =>
+    lessons.find((l) => l.day_of_week === day && l.period === num && Boolean(l.lesson_name?.trim()));
+
+  const currentLesson = getLessonAt(currentPeriodNum);
+  if (!currentLesson) return null;
+
+  const keyName = (l: Lesson) => (normalizeName ? normalizeName(l.lesson_name) : l.lesson_name.trim());
+  const targetName = keyName(currentLesson);
+
+  let startIdx = currentIdx;
+  while (startIdx > 0) {
+    if (periods[startIdx - 1].num !== periods[startIdx].num - 1) break;
+    const prevLesson = getLessonAt(periods[startIdx - 1].num);
+    if (prevLesson && keyName(prevLesson) === targetName) {
+      startIdx--;
+    } else {
+      break;
+    }
+  }
+
+  let endIdx = currentIdx;
+  while (endIdx < periods.length - 1) {
+    if (periods[endIdx + 1].num !== periods[endIdx].num + 1) break;
+    const nextLesson = getLessonAt(periods[endIdx + 1].num);
+    if (nextLesson && keyName(nextLesson) === targetName) {
+      endIdx++;
+    } else {
+      break;
+    }
+  }
+
+  return {
+    startPeriod: periods[startIdx].num,
+    endPeriod: periods[endIdx].num,
+    start: periods[startIdx].start,
+    end: periods[endIdx].end,
+    lesson: currentLesson,
+  };
+}
+
+export function getNextLessonInfo(
+  day: DayOfWeek,
+  lessons: Lesson[],
+  currentTime: Date,
+  normalizeName?: (name: string) => string,
+): NextLessonInfo | null {
+  const periods = getPeriodsForDay(day, lessons);
+  const { hour, minute } = getJSTParts(currentTime);
+  const currentMinutes = hour * 60 + minute;
+
+  const getLessonAt = (num: number) =>
+    lessons.find((l) => l.day_of_week === day && l.period === num && Boolean(l.lesson_name?.trim()));
+
+  for (let i = 0; i < periods.length; i++) {
+    const p = periods[i];
+    const startM = timeToMinutes(p.start);
+    if (startM <= currentMinutes) continue;
+
+    const lesson = getLessonAt(p.num);
+    if (!lesson) continue;
+
+    const keyName = (l: Lesson) => (normalizeName ? normalizeName(l.lesson_name) : l.lesson_name.trim());
+    const targetName = keyName(lesson);
+
+    let endIdx = i;
+    while (endIdx < periods.length - 1) {
+      if (periods[endIdx + 1].num !== periods[endIdx].num + 1) break;
+      const nextLesson = getLessonAt(periods[endIdx + 1].num);
+      if (nextLesson && keyName(nextLesson) === targetName) {
+        endIdx++;
+      } else {
+        break;
+      }
+    }
+
+    return {
+      startPeriod: p.num,
+      endPeriod: periods[endIdx].num,
+      start: p.start,
+      end: periods[endIdx].end,
+      lesson,
+      minutesUntilStart: startM - currentMinutes,
+    };
+  }
+
+  return null;
 }

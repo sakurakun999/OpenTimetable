@@ -1,152 +1,115 @@
 # OpenTimetable
 
-> 学校・教育施設向けのリアルタイム授業時間割配信・管理システム (Open Source Realtime Timetable System)
+> 学校・教育機関・グループ向けのセルフホスト型リアルタイム時間割アプリ
 
-OpenTimetable は、学校や教育機関、施設における授業時間割の閲覧・編集・API配信をワンストップで行えるオープンソースのフルスタックWebアプリケーションです。
+OpenTimetable は、授業や予定の時間割をスマートフォン・PC から直感的に閲覧・管理できるオープンソースのフルスタック Web アプリケーションです。
 
-レスポンシブな Web UI に加え、Progressive Web App (PWA) によるオフライン閲覧、外部連携用 REST API、AIエージェントと直接通信できる Model Context Protocol (WebMCP)、iOS WidgetWeb 向けウィジェットを標準搭載しています。
-
----
-
-## 主な特徴 (Features)
-
-- **直感的な時間割ビュー**:
-  - **デイリー表示**: 当日（または選択曜日）の時限別レッスンと時間帯を表示。同一の連続授業は自動で連結カード化。
-  - **ウィークリー表示**: 平日5日制（または土曜含む6日制）の週間時間割を一覧表示。横スクロール時も時限列を固定。
-  - **今週・翌週切り替え**: 2週間分の時間割データを保持し、ワンタップでスムーズに切り替え可能。
-- **リアルタイム進行ハイライト**:
-  - 現在時刻と時程設定を比較し、進行中の授業・残り時間バッジおよびプログレスバーをリアルタイム表示。
-- **時程（日課）の柔軟なカスタマイズ**:
-  - 通常50分時程、短縮45分・40分時程のワンタップ切り替えに対応。
-  - 時限別の手動カスタム開始・終了時刻設定に対応。
-- **堅牢な管理者コンソール**:
-  - Supabase Auth によるセキュアな管理者ログイン。
-  - 直感的なセル編集・一括変更・削除機能。
-- **開発者 & AIエージェント親和性**:
-  - **REST API (`/api/schedule`)**: 時間割マスターデータを JSON または Markdown で取得可能。トークンバケットによるレート制限（1分12回）完備。
-  - **WebMCP Server (`/mcp`)**: Model Context Protocol (JSON-RPC 2.0) ネイティブ対応。Claude 等の AI エージェントから時間割ツールとして呼び出し可能。
-  - **Markdown for Agents**: HTTP コンテンツネゴシエーション (`Accept: text/markdown`) により、全ページを AI フレンドリーな Markdown で直接取得可能。
-- **高速エッジ配信 & オフライン対応 (PWA)**:
-  - Cloudflare Workers による超低遅延エッジルーティング。
-  - Workbox による Service Worker キャッシュにより、通信圏外でも直前に読み込んだ時間割を表示。
-- **アクセシビリティ (WCAG AA 準拠)**:
-  - WAI-ARIA 1.2 Tabs 仕様に適合したタブUI、キーボードナビゲーション、適切なコントラスト比、フォントサイズ下限（12px以上）の徹底。
+Cloudflare Workers（無料枠）と Supabase（無料枠）だけで運用でき、環境変数なしでもローカルのデモモードで即座に動作を確認できます。
 
 ---
 
-## 技術スタック (Tech Stack)
+## 主な特徴
+
+- **迷わず見られる時間割ビュー（`/`）**
+  - 週間表示・今日（日別）表示のワンタップ切替、連続コマの自動連結表示
+  - 現在進行中の授業ハイライト、残り時間・次授業カウントダウンと進捗バー
+  - 今週・翌週の 2 週間管理、週末の次週自動シフト、土曜授業の動的表示
+  - オフライン対応 PWA（Workbox による Service Worker キャッシュ）
+- **スマホでも快適な管理コンソール（`/admin`）**
+  - Supabase Auth による管理者認証と Row Level Security (RLS)
+  - モバイル向け日別編集ビュー、マウス・タッチ対応の複数選択＆一括編集
+  - 規定時程（50/45/40 分）・一括計算・時限別カスタムの 3 モード時程設定
+  - 週次自動ロールオーバー、JSON エクスポート / インポートによるバックアップ復元
+- **1 ファイルで簡単にカスタマイズ**
+  - [src/config/site.ts](src/config/site.ts) にサイト名・開始時刻・時限数・祝日設定・教科カラー・初期サンプル時間割を集約
+- **高速・軽量な配信設計**
+  - 公開画面は Cloudflare Worker のエッジキャッシュ付き `GET /api/lessons` から取得し、クライアント初期バンドルから Supabase SDK を排除
+
+---
+
+## 技術スタック
 
 | レイヤー | 技術 |
 | :--- | :--- |
-| **Frontend** | React 19, TypeScript, Vite 6, Tailwind CSS v3 |
-| **Routing** | React Router v7 |
-| **Icons** | Lucide React |
-| **Font** | Zen角ゴシック New（ドメイン共通キャッシュ配信） |
-| **Edge Backend / API** | Cloudflare Workers (`@cloudflare/vite-plugin`, `wrangler`) |
-| **Database & Auth** | Supabase (PostgreSQL, Row Level Security) |
-| **PWA** | `vite-plugin-pwa`, Workbox |
+| **Frontend** | React 19, TypeScript 6, Vite 8, Tailwind CSS v4, React Router v7, Lucide React |
+| **Edge / Hosting** | Cloudflare Workers (`cf` CLI, `cloudflare.config.ts`, `@cloudflare/vite-plugin` v2) |
+| **Database & Auth** | Supabase (PostgreSQL, Auth, Row Level Security) |
+| **PWA** | Workbox (`workbox-build`, `scripts/build-pwa.ts`) |
 
 ---
 
-## クイックスタート (Getting Started)
+## クイックスタート
 
-### 1. 前提条件
-- Node.js 24 以上
-- npm
-- Supabase アカウント（無料プランで利用可能）
-- Cloudflare アカウント（デプロイ時）
+### 1. ローカルで即座に試す（デモモード）
 
-### 2. リポジトリのクローンと依存パッケージ導入
+Supabase の設定なしでも、サンプル時間割でそのまま起動できます。
+
 ```bash
 git clone https://github.com/sakurakun999/OpenTimetable.git
 cd OpenTimetable
 npm install
-```
-
-### 3. 環境変数の設定
-
-#### クライアント用 (.env.local)
-`.env.example` をコピーして `.env.local` を作成します。
-```bash
-cp .env.example .env.local
-```
-```env
-VITE_SUPABASE_URL=https://your-project.supabase.co
-VITE_SUPABASE_ANON_KEY=your-supabase-anon-key
-```
-
-#### Cloudflare Workers ローカル開発用 (.dev.vars)
-`.dev.vars.example` をコピーして `.dev.vars` を作成します。
-```bash
-cp .dev.vars.example .dev.vars
-```
-```env
-SUPABASE_URL=https://your-project.supabase.co
-SUPABASE_ANON_KEY=your-supabase-anon-key
-ADMIN_API_KEY=your-custom-admin-api-key
-```
-
-### 4. データベースの初期化 (Supabase)
-Supabase ダッシュボードの **SQL Editor** を開き、[`supabase/migrations/20261108000000_init_schema.sql`](supabase/migrations/20261108000000_init_schema.sql) の内容を実行してください。
-
-これにより以下のテーブルとセキュリティポリシーが作成されます：
-- `lessons`: 時間割・時程データ
-- `system_settings`: システム構成・APIキーハッシュ
-- `sync_audit_logs`: 同期アクセス監査ログ
-- 各種 Row Level Security (RLS) ポリシー
-
-### 5. ローカル開発サーバーの起動
-```bash
 npm run dev
 ```
-ブラウザで `http://localhost:5173` を開きます。
 
----
+### 2. 自分の学校・団体向けにカスタマイズする
 
-## ビルド & デプロイ (Build & Deploy)
+[src/config/site.ts](src/config/site.ts) を編集するだけで基本設定を変更できます。
 
-### プロダクションビルド
+- `siteName` / `pageTitle` / `footerText`: 表示名・フッター
+- `schedule`: 1 限開始時刻・授業分数・休憩分数・昼休み・最大時限数・祝日自動空きコマ化 ON/OFF
+- `subjectColorRules`: 教科ごとの色分けルール
+- `defaultLessons`: 初期サンプル時間割
+
+### 3. Supabase をセットアップする
+
+1. Supabase プロジェクトを作成します。
+2. **Authentication > Providers > Email** で **Allow new users to sign up** を **OFF** にし、**Authentication > Users** から管理者ユーザーを手動作成します。
+3. **SQL Editor** で [`supabase/migrations/20261230000000_init_schema.sql`](supabase/migrations/20261230000000_init_schema.sql) を実行します。
+4. 環境変数ファイルを作成します。
+
 ```bash
-npm run build
+cp .env.example .env.local
+cp .dev.vars.example .dev.vars
 ```
 
-### Cloudflare Workers へのデプロイ
-1. Cloudflare Dashboard の **Workers & Pages > Settings > Variables and Secrets** にて以下の環境変数を登録します：
-   - `SUPABASE_URL`
-   - `SUPABASE_ANON_KEY`
-   - `ADMIN_API_KEY` (Secret)
-2. デプロイコマンドを実行します：
+- `.env.local` に `VITE_SUPABASE_URL` と `VITE_SUPABASE_ANON_KEY` を設定
+- `.dev.vars` に `SUPABASE_URL` と `SUPABASE_ANON_KEY` を設定
+
+### 4. Cloudflare Workers へデプロイする
+
+1. 本番ビルドのクライアント用環境変数（`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`）を `.env.production.local` または CI 環境変数に用意します。
+2. Cloudflare Workers の Secrets として `SUPABASE_URL` と `SUPABASE_ANON_KEY` を登録します。
+3. 独自ドメインを使う場合は [cloudflare.config.ts](cloudflare.config.ts) の `domains` を設定します。
+4. デプロイを実行します。
+
 ```bash
 npm run deploy
 ```
 
 ---
 
-## API仕様 (API Reference)
+## v1.0.0 からの移行
 
-### 時間割取得 API (`GET /api/schedule`)
+v2.0.0 では旧外部同期 API キー機構（`ADMIN_API_KEY` / `sync_audit_logs`）および公開 API・WebMCP・ウィジェット機能を廃止し、`cf` CLI 基盤へ移行しています。
+
+1. Supabase SQL Editor で [`supabase/migrations/20261230000001_migrate_v1_to_v2.sql`](supabase/migrations/20261230000001_migrate_v1_to_v2.sql) を実行してください。
+2. Cloudflare Workers の環境変数から不要になった `ADMIN_API_KEY` を削除してください。
+3. `npm install` を実行し、`npm run deploy`（`cf deploy`）で再デプロイしてください。
+
+---
+
+## コマンド一覧
+
 ```bash
-# 全曜日の時間割 (JSON)
-curl -s "https://your-domain.com/api/schedule?day=all"
-
-# 月曜日の時間割 (Markdown 表形式)
-curl -s -H "Accept: text/markdown" "https://your-domain.com/api/schedule?day=mon"
+npm run dev      # cf dev でローカル開発サーバーを起動
+npm run lint     # ESLint チェック
+npm run build    # TypeScript 型チェック & cf build（PWA sw.js 生成含む）
+npm run preview  # ビルド後のローカルプレビュー
+npm run deploy   # TypeScript 型チェック & cf deploy で本番デプロイ
 ```
 
-### WebMCP (`POST /mcp`)
-Model Context Protocol に対応したクライアントから `get_schedule` ツールを呼び出すことができます。
-
-詳細な仕様と対話的 Playground はアプリ内の `/docs` 画面をご覧ください。
-
 ---
 
-## ライセンス (License)
+## ライセンス
 
-本プロジェクトは **GNU Affero General Public License v3.0 (AGPL-3.0)** のもとで公開されています。
-詳細は [LICENSE](LICENSE) ファイルをご確認ください。
-
----
-
-## クレジット (Credits)
-
-Developed by [sakurakun999](https://skrk999.com)
+本プロジェクトは **GNU Affero General Public License v3.0 (AGPL-3.0)** のもとで公開されています。詳細は [LICENSE](LICENSE) をご確認ください。
