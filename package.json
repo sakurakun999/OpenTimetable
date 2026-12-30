@@ -20,8 +20,10 @@
   "scripts": {
     "dev": "cf dev",
     "build": "tsc -b && cf build",
+    "build:demo": "tsc -p tsconfig.demo.json --noEmit && vite build --config vite.demo.config.ts",
     "lint": "eslint .",
     "preview": "npm run build && vite preview",
+    "preview:demo": "npm run build:demo && vite preview --config vite.demo.config.ts",
     "deploy": "tsc -b && cf deploy"
   },
   "dependencies": {

@@ -6,6 +6,9 @@ OpenTimetable は、授業や予定の時間割をスマートフォン・PC か
 
 Cloudflare Workers（無料枠）と Supabase（無料枠）だけで運用でき、環境変数なしでもローカルのデモモードで即座に動作を確認できます。
 
+- **オンラインデモ (GitHub Pages)**: https://sakurakun999.github.io/OpenTimetable/
+  - 閲覧画面・管理画面・特別時程・週末自動シフト・時刻シミュレーションをブラウザ上だけで体験できます（編集内容は `localStorage` に一時保存）。
+
 ---
 
 ## 主な特徴

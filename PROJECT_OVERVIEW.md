@@ -30,7 +30,8 @@
 
 ## 3. ディレクトリ構成
 
-- `.github/`: `workflows/ci.yml`, `dependabot.yml`
+- `.github/`: `workflows/ci.yml`, `workflows/pages.yml`, `dependabot.yml`
+- `demo/`: GitHub Pages 向けインタラクティブデモ（`demoStore.ts`, `DemoBar.tsx`, `DemoGuide.tsx`, `mocks/` 等・本番バンドルから完全分離）
 - `public/`: `favicon.svg`, `apple-touch-icon.png`, `pwa-192x192.png`, `pwa-512x512.png`, `manifest.webmanifest`, `robots.txt`
 - `scripts/`: `build-pwa.ts` (Workbox による `sw.js` 生成フック)
 - `supabase/migrations/`:
@@ -74,5 +75,6 @@
 
 ## 5. 変更履歴
 
+- **2026-12-30 (demo)**: GitHub Pages 向けインタラクティブデモ（`demo/`, `vite.demo.config.ts`, `tsconfig.demo.json`, `.github/workflows/pages.yml`）を追加。本番コードを変更せず `localStorage` モックと時刻シミュレーション（授業中・昼休み・放課後シフト）で閲覧画面・管理画面・導入ガイドを体験可能にした。
 - **2026-12-30 (v2.0.0)**: セルフホスト向け全面刷新。`cf` CLI / Vite 8 / Tailwind CSS v4 / TypeScript 6.0 / ESLint 10 / `lucide-react` v1 へ刷新。単一設定ファイル `src/config/site.ts`・ゼロ設定デモモード・JSON バックアップ復元・`GET /api/lessons` 分離・スマホ管理 UI・`scripts/build-pwa.ts`・CI/Dependabot を導入。旧外部同期 API キー・公開 API・WebMCP・ウィジェット・オンボーディング・アプリ内更新履歴・外部フォント依存を撤廃。
 - **2026-11-08 (v1.0.0)**: オープンソース初期リリース。
